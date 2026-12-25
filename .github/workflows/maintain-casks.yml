@@ -1,4 +1,5 @@
 name: Maintain custom casks
+
 on:
   workflow_dispatch:
     inputs:
@@ -6,92 +7,171 @@ on:
         description: Test publication on a temporary branch
         type: boolean
         default: false
+
   schedule:
     - cron: '17 9 * * *'
+
 permissions:
   contents: write
+
 concurrency:
   group: maintain-casks
   cancel-in-progress: false
+
 jobs:
+
   publication-test:
     if: ${{ inputs.publication_test == true }}
     runs-on: macos-15
     timeout-minutes: 45
+
     steps:
-      - uses: actions/checkout@v7
+      - name: Check out repository
+        uses: actions/checkout@v7
+
       - name: Create disposable older baseline
         run: |
           git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git config user.email \
+            '41898282+github-actions[bot]@users.noreply.github.com'
+
           git switch -c "test/cask-publication-${GITHUB_RUN_ID}"
+
           python3 - <<'PY'
           from pathlib import Path
+
           p = Path('Casks/ultimate-lemmings.rb')
           s = p.read_text()
-          assert 'version "3.5"' in s
-          p.write_text(s.replace('version "3.5"', 'version "3.4.6"', 1))
+
+          assert 'version "3.5"' in s, \
+              "Expected version 3.5 baseline"
+
+          p.write_text(
+              s.replace(
+                  'version "3.5"',
+                  'version "3.4.6"',
+                  1
+              )
+          )
           PY
+
           git add Casks/ultimate-lemmings.rb
           git commit -m 'Test only: older baseline'
+
       - name: Run real release qualification
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 maintain_casks.py
+
       - name: Validate rewritten cask
         run: |
+          brew tap "$GITHUB_REPOSITORY_OWNER/tap"
           brew trust "$GITHUB_REPOSITORY_OWNER/tap"
-          brew audit --cask Casks/ultimate-lemmings.rb
+
+          tap_dir=$(brew --repository "$GITHUB_REPOSITORY_OWNER/tap")
+
+          cp Casks/ultimate-lemmings.rb \
+            "$tap_dir/Casks/ultimate-lemmings.rb"
+
+          brew audit --cask \
+            "$GITHUB_REPOSITORY_OWNER/tap/ultimate-lemmings"
+
           python3 - <<'PY'
           from pathlib import Path
+
           s = Path('Casks/ultimate-lemmings.rb').read_text()
+
           assert 'version "3.5"' in s
-          assert 'sha256 "c0ddf4193405fcec7fd8110ebb221c54f7d64d7cd119bee6e10b63be43422f59"' in s
-          assert 'UltimateLemmings-3.5-build131-slim.zip' in s
+
+          assert (
+              'sha256 '
+              '"c0ddf4193405fcec7fd8110ebb221c54'
+              'f7d64d7cd119bee6e10b63be43422f59"'
+          ) in s
+
+          assert (
+              'UltimateLemmings-3.5-build131-slim.zip'
+          ) in s
+
+          print("Cask validation: PASS")
           PY
+
       - name: Publish and verify temporary branch
         run: |
           branch="test/cask-publication-${GITHUB_RUN_ID}"
+
           git add Casks/ultimate-lemmings.rb
           git commit -m 'Test only: qualified update'
+
           git push origin "HEAD:refs/heads/$branch"
-          remote=$(git ls-remote origin "refs/heads/$branch" | cut -f1)
-          test "$remote" = "$(git rev-parse HEAD)"
+
+          remote=$(
+            git ls-remote origin "refs/heads/$branch" |
+            cut -f1
+          )
+
+          local_commit=$(git rev-parse HEAD)
+
+          test "$remote" = "$local_commit"
+
           echo 'Publication test: PASS; remote commit verified'
+
       - name: Remove temporary branch
         if: ${{ always() }}
         run: |
           branch="test/cask-publication-${GITHUB_RUN_ID}"
+
           git push origin ":refs/heads/$branch" || true
+
           echo 'Temporary branch cleanup attempted; main unchanged'
+
   maintain:
     if: ${{ inputs.publication_test != true }}
     runs-on: macos-15
     timeout-minutes: 45
+
     steps:
-      - uses: actions/checkout@v7
+      - name: Check out repository
+        uses: actions/checkout@v7
+
       - name: Qualify releases and update casks
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 maintain_casks.py
+
       - name: Validate changed casks
         run: |
           if git diff --quiet -- Casks; then
             echo 'No updates'
             exit 0
           fi
+
+          brew tap "$GITHUB_REPOSITORY_OWNER/tap"
           brew trust "$GITHUB_REPOSITORY_OWNER/tap"
+
+          tap_dir=$(brew --repository "$GITHUB_REPOSITORY_OWNER/tap")
+
           while IFS= read -r file; do
-            brew audit --cask --strict "$file"
+            cp "$file" "$tap_dir/$file"
+
+            token=$(basename "$file" .rb)
+
+            brew audit --cask --strict \
+              "$GITHUB_REPOSITORY_OWNER/tap/$token"
+
           done < <(git diff --name-only -- Casks)
+
       - name: Publish qualified updates
         run: |
           if git diff --quiet -- Casks; then
             echo 'Nothing to publish'
             exit 0
           fi
+
           git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git config user.email \
+            '41898282+github-actions[bot]@users.noreply.github.com'
+
           git add Casks
           git commit -m 'Update qualified cask releases'
           git push
