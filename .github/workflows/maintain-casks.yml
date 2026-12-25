@@ -1,58 +1,71 @@
 name: Maintain custom casks
-
 on:
   workflow_dispatch:
     inputs:
-      controlled_test:
-        description: 'Exercise a real 3.5 update in a disposable directory (no publication)'
+      publication_test:
+        description: Test publication on a temporary branch
         type: boolean
         default: false
   schedule:
     - cron: '17 9 * * *'
-
 permissions:
   contents: write
-
 concurrency:
   group: maintain-casks
   cancel-in-progress: false
-
 jobs:
-  controlled-test:
-    if: ${{ inputs.controlled_test == true }}
+  publication-test:
+    if: ${{ inputs.publication_test == true }}
     runs-on: macos-15
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
-      - name: Simulate older installed cask in disposable directory
+      - name: Create disposable older baseline
         run: |
-          mkdir -p "$RUNNER_TEMP/cask-test/Casks"
-          cp maintain_casks.py casks.json "$RUNNER_TEMP/cask-test/"
-          cp Casks/ultimate-lemmings.rb "$RUNNER_TEMP/cask-test/Casks/"
-          python3 - "$RUNNER_TEMP/cask-test/Casks/ultimate-lemmings.rb" <<'PY'
-          import pathlib, sys
-          p = pathlib.Path(sys.argv[1])
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c "test/cask-publication-${GITHUB_RUN_ID}"
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('Casks/ultimate-lemmings.rb')
           s = p.read_text()
-          assert 'version "3.5"' in s, 'Baseline changed; revise controlled test'
+          assert 'version "3.5"' in s
           p.write_text(s.replace('version "3.5"', 'version "3.4.6"', 1))
           PY
-      - name: Qualify actual upstream 3.5 archive and rewrite disposable cask
+          git add Casks/ultimate-lemmings.rb
+          git commit -m 'Test only: older baseline'
+      - name: Run real release qualification
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 "$RUNNER_TEMP/cask-test/maintain_casks.py"
-      - name: Verify rewritten cask without publishing
+        run: python3 maintain_casks.py
+      - name: Validate rewritten cask
         run: |
-          python3 - "$RUNNER_TEMP/cask-test/Casks/ultimate-lemmings.rb" <<'PY'
-          import pathlib, re, sys
-          s = pathlib.Path(sys.argv[1]).read_text()
+          brew trust "$GITHUB_REPOSITORY_OWNER/tap"
+          brew audit --cask Casks/ultimate-lemmings.rb
+          python3 - <<'PY'
+          from pathlib import Path
+          s = Path('Casks/ultimate-lemmings.rb').read_text()
           assert 'version "3.5"' in s
           assert 'sha256 "c0ddf4193405fcec7fd8110ebb221c54f7d64d7cd119bee6e10b63be43422f59"' in s
           assert 'UltimateLemmings-3.5-build131-slim.zip' in s
-          print('Controlled update: PASS; published cask untouched')
           PY
-
+      - name: Publish and verify temporary branch
+        run: |
+          branch="test/cask-publication-${GITHUB_RUN_ID}"
+          git add Casks/ultimate-lemmings.rb
+          git commit -m 'Test only: qualified update'
+          git push origin "HEAD:refs/heads/$branch"
+          remote=$(git ls-remote origin "refs/heads/$branch" | cut -f1)
+          test "$remote" = "$(git rev-parse HEAD)"
+          echo 'Publication test: PASS; remote commit verified'
+      - name: Remove temporary branch
+        if: ${{ always() }}
+        run: |
+          branch="test/cask-publication-${GITHUB_RUN_ID}"
+          git push origin ":refs/heads/$branch" || true
+          echo 'Temporary branch cleanup attempted; main unchanged'
   maintain:
-    if: ${{ inputs.controlled_test != true }}
+    if: ${{ inputs.publication_test != true }}
     runs-on: macos-15
     timeout-minutes: 45
     steps:
