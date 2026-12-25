@@ -1,0 +1,55 @@
+name: Maintain custom casks
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 9 * * *'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: maintain-casks
+  cancel-in-progress: false
+
+jobs:
+  maintain:
+    runs-on: macos-15
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Qualify releases and update casks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 maintain_casks.py
+
+      - name: Validate changed casks
+        run: |
+          if git diff --quiet -- Casks; then
+            echo "No updates"
+            exit 0
+          fi
+
+          brew trust "$GITHUB_REPOSITORY_OWNER/tap"
+
+          while IFS= read -r file; do
+            brew audit --cask --strict "$file"
+          done < <(git diff --name-only -- Casks)
+
+      - name: Publish qualified updates
+        run: |
+          if git diff --quiet -- Casks; then
+            echo "Nothing to publish"
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email \
+            "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add Casks
+          git commit -m "Update qualified cask releases"
+          git push
