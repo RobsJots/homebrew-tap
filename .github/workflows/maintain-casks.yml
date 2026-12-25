@@ -1,177 +1,144 @@
-name: Maintain custom casks
+#!/usr/bin/env python3
+"""Qualify GitHub release artifacts and maintain versioned Homebrew casks."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import plistlib
+import re
+import subprocess
+import sys
+import tempfile
+import urllib.request
+import zipfile
 
-on:
-  workflow_dispatch:
-    inputs:
-      publication_test:
-        description: Test publication on a temporary branch
-        type: boolean
-        default: false
+ROOT = Path(__file__).resolve().parent
 
-  schedule:
-    - cron: '17 9 * * *'
 
-permissions:
-  contents: write
+def fail(message):
+    raise RuntimeError('Manual review required: ' + message)
 
-concurrency:
-  group: maintain-casks
-  cancel-in-progress: false
 
-jobs:
+def run(*args):
+    subprocess.run(args, check=True)
 
-  publication-test:
-    if: ${{ inputs.publication_test == true }}
-    runs-on: macos-15
-    timeout-minutes: 45
 
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v7
+def release_for(repository):
+    headers = {'Accept': 'application/vnd.github+json', 'User-Agent': 'homebrew-tap-maintainer'}
+    if os.environ.get('GH_TOKEN'):
+        headers['Authorization'] = 'Bearer ' + os.environ['GH_TOKEN']
+    req = urllib.request.Request('https://api.github.com/repos/' + repository + '/releases/latest', headers=headers)
+    with urllib.request.urlopen(req, timeout=40) as response:
+        return json.load(response)
 
-      - name: Create disposable older baseline
-        run: |
-          git config user.name 'github-actions[bot]'
-          git config user.email \
-            '41898282+github-actions[bot]@users.noreply.github.com'
 
-          git switch -c "test/cask-publication-${GITHUB_RUN_ID}"
+def update(config):
+    token = config['token']
+    path = ROOT / 'Casks' / (token + '.rb')
+    text = path.read_text()
+    version_match = re.search(r'^  version "([^"]+)"$', text, re.M)
+    checksum_match = re.search(r'^  sha256 "([0-9a-f]{64})"$', text, re.M)
+    url_match = re.search(r'^  url "([^"]+)"$', text, re.M)
+    if not all((version_match, checksum_match, url_match)):
+        fail(token + ': cask stanzas not recognized')
 
-          python3 - <<'PY'
-          from pathlib import Path
+    old = version_match.group(1)
+    release = release_for(config['repository'])
+    tag = release['tag_name']
+    if release['draft'] or release['prerelease'] or not re.fullmatch(r'v?\d+(?:\.\d+)+', tag):
+        fail(token + ': latest release is not an eligible application version')
+    version = tag.removeprefix('v')
+    numbers = lambda s: tuple(int(x) for x in s.split('.'))
+    if numbers(version) < numbers(old):
+        fail(token + ': release version regressed')
+    if version == old:
+        print(token + ': unchanged at ' + old)
+        return
 
-          p = Path('Casks/ultimate-lemmings.rb')
-          s = p.read_text()
+    pattern = config['asset_regex'].replace('{version}', re.escape(version))
+    assets = [a for a in release['assets'] if re.fullmatch(pattern, a['name'])]
+    if len(assets) != 1:
+        fail(token + ': expected exactly one matching complete archive')
+    asset = assets[0]
+    if not config['min_bytes'] <= asset['size'] <= config['max_bytes']:
+        fail(token + ': unexpected archive size')
+    url = asset['browser_download_url']
+    prefix = 'https://github.com/' + config['repository'] + '/releases/download/'
+    if not url.startswith(prefix):
+        fail(token + ': download provenance mismatch')
+    if '/releases/download/' + tag + '/' not in url:
+        fail(token + ': download tag mismatch')
+    if not url.endswith('/' + asset['name']):
+        fail(token + ': asset URL/filename mismatch')
 
-          assert 'version "3.5"' in s, \
-              "Expected version 3.5 baseline"
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        archive = root / 'application.zip'
+        extracted = root / 'extracted'
+        extracted.mkdir()
+        digest = hashlib.sha256()
+        req = urllib.request.Request(url, headers={'User-Agent': 'homebrew-tap-maintainer'})
+        with urllib.request.urlopen(req, timeout=120) as response, archive.open('wb') as output:
+            while block := response.read(1024 * 1024):
+                digest.update(block)
+                output.write(block)
+                if output.tell() > config['max_bytes']:
+                    fail(token + ': archive exceeded size limit')
+        if archive.stat().st_size != asset['size']:
+            fail(token + ': downloaded size mismatch')
+        with zipfile.ZipFile(archive) as z:
+            if z.testzip():
+                fail(token + ': corrupt ZIP archive')
+            info_name = config['app'] + '/Contents/Info.plist'
+            if info_name not in z.namelist():
+                fail(token + ': application metadata missing')
+        run('ditto', '-x', '-k', str(archive), str(extracted))
+        app = extracted / config['app']
+        with (app / 'Contents/Info.plist').open('rb') as f:
+            info = plistlib.load(f)
+        if info.get('CFBundleIdentifier') != config['bundle_id']:
+            fail(token + ': bundle identifier mismatch')
+        if info.get('CFBundleShortVersionString') != version:
+            fail(token + ': application version mismatch')
+        executable_name = info.get('CFBundleExecutable')
+        if not executable_name:
+            fail(token + ': executable missing')
+        executable = app / 'Contents/MacOS' / executable_name
+        if not executable.is_file():
+            fail(token + ': executable missing')
+        run('codesign', '--verify', '--deep', '--strict', str(app))
+        run('spctl', '--assess', '--type', 'execute', str(app))
+        architectures = subprocess.check_output(['lipo', '-archs', str(executable)], text=True).split()
+        if not set(config['architectures']).issubset(architectures):
+            fail(token + ': architecture mismatch')
 
-          p.write_text(
-              s.replace(
-                  'version "3.5"',
-                  'version "3.4.6"',
-                  1
-              )
-          )
-          PY
+        # Homebrew needs an interpolated version token, not a literal versioned URL.
+        # Replace only the verified version components; preserve the release's build number.
+        if url.count(version) < 2:
+            fail(token + ': URL does not contain version in tag and artifact')
+        versioned_url = url.replace('/' + tag + '/', '/v#{version}/', 1)
+        filename = asset['name']
+        if filename.count(version) != 1:
+            fail(token + ': asset filename version is ambiguous')
+        versioned_url = versioned_url.replace('/' + filename, '/' + filename.replace(version, '#{version}', 1), 1)
+        if versioned_url.count('#{version}') != 2:
+            fail(token + ': version interpolation failed')
 
-          git add Casks/ultimate-lemmings.rb
-          git commit -m 'Test only: older baseline'
+        updated = text.replace(version_match.group(0), '  version "' + version + '"', 1)
+        updated = updated.replace(checksum_match.group(0), '  sha256 "' + digest.hexdigest() + '"', 1)
+        updated = updated.replace(url_match.group(0), '  url "' + versioned_url + '"', 1)
+        path.write_text(updated)
+        print(token + ': qualified ' + old + ' -> ' + version)
 
-      - name: Run real release qualification
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 maintain_casks.py
 
-      - name: Validate rewritten cask
-        run: |
-          brew tap "$GITHUB_REPOSITORY_OWNER/tap"
-          brew trust "$GITHUB_REPOSITORY_OWNER/tap"
+def main():
+    for config in json.loads((ROOT / 'casks.json').read_text()):
+        update(config)
 
-          tap_dir=$(brew --repository "$GITHUB_REPOSITORY_OWNER/tap")
 
-          cp Casks/ultimate-lemmings.rb \
-            "$tap_dir/Casks/ultimate-lemmings.rb"
-
-          brew audit --cask \
-            "$GITHUB_REPOSITORY_OWNER/tap/ultimate-lemmings"
-
-          python3 - <<'PY'
-          from pathlib import Path
-
-          s = Path('Casks/ultimate-lemmings.rb').read_text()
-
-          assert 'version "3.5"' in s
-
-          assert (
-              'sha256 '
-              '"c0ddf4193405fcec7fd8110ebb221c54'
-              'f7d64d7cd119bee6e10b63be43422f59"'
-          ) in s
-
-          assert (
-              'UltimateLemmings-3.5-build131-slim.zip'
-          ) in s
-
-          print("Cask validation: PASS")
-          PY
-
-      - name: Publish and verify temporary branch
-        run: |
-          branch="test/cask-publication-${GITHUB_RUN_ID}"
-
-          git add Casks/ultimate-lemmings.rb
-          git commit -m 'Test only: qualified update'
-
-          git push origin "HEAD:refs/heads/$branch"
-
-          remote=$(
-            git ls-remote origin "refs/heads/$branch" |
-            cut -f1
-          )
-
-          local_commit=$(git rev-parse HEAD)
-
-          test "$remote" = "$local_commit"
-
-          echo 'Publication test: PASS; remote commit verified'
-
-      - name: Remove temporary branch
-        if: ${{ always() }}
-        run: |
-          branch="test/cask-publication-${GITHUB_RUN_ID}"
-
-          git push origin ":refs/heads/$branch" || true
-
-          echo 'Temporary branch cleanup attempted; main unchanged'
-
-  maintain:
-    if: ${{ inputs.publication_test != true }}
-    runs-on: macos-15
-    timeout-minutes: 45
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v7
-
-      - name: Qualify releases and update casks
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 maintain_casks.py
-
-      - name: Validate changed casks
-        run: |
-          if git diff --quiet -- Casks; then
-            echo 'No updates'
-            exit 0
-          fi
-
-          brew tap "$GITHUB_REPOSITORY_OWNER/tap"
-          brew trust "$GITHUB_REPOSITORY_OWNER/tap"
-
-          tap_dir=$(brew --repository "$GITHUB_REPOSITORY_OWNER/tap")
-
-          while IFS= read -r file; do
-            cp "$file" "$tap_dir/$file"
-
-            token=$(basename "$file" .rb)
-
-            brew audit --cask --strict \
-              "$GITHUB_REPOSITORY_OWNER/tap/$token"
-
-          done < <(git diff --name-only -- Casks)
-
-      - name: Publish qualified updates
-        run: |
-          if git diff --quiet -- Casks; then
-            echo 'Nothing to publish'
-            exit 0
-          fi
-
-          git config user.name 'github-actions[bot]'
-          git config user.email \
-            '41898282+github-actions[bot]@users.noreply.github.com'
-
-          git add Casks
-          git commit -m 'Update qualified cask releases'
-          git push
+if __name__ == '__main__':
+    try:
+        main()
+    except Exception as error:
+        print(str(error), file=sys.stderr)
+        sys.exit(1)
