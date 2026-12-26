@@ -1,0 +1,63 @@
+name: Onboard GitHub application
+
+on:
+  workflow_dispatch:
+    inputs:
+      repository_url:
+        description: GitHub repository or releases URL
+        required: true
+        type: string
+      publish:
+        description: Publish validated cask to main (unchecked = test only)
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: maintain-casks
+  cancel-in-progress: false
+
+jobs:
+  onboard:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+      - name: Discover and qualify application
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY_URL: ${{ inputs.repository_url }}
+        run: python3 onboard_cask.py "$REPOSITORY_URL"
+      - name: Audit generated cask
+        run: |
+          brew tap "$GITHUB_REPOSITORY_OWNER/tap"
+          brew trust "$GITHUB_REPOSITORY_OWNER/tap"
+          tap_dir=$(brew --repository "$GITHUB_REPOSITORY_OWNER/tap")
+          files=(Casks/*.rb)
+          if [ "${#files[@]}" -ne 1 ]; then
+            echo 'Expected exactly one cask during initial onboarding test' >&2
+            exit 1
+          fi
+          cp "${files[0]}" "$tap_dir/Casks/"
+          token=$(basename "${files[0]}" .rb)
+          brew audit --cask "$GITHUB_REPOSITORY_OWNER/tap/$token"
+          python3 -m json.tool casks.json >/dev/null
+          echo 'Onboarding validation: PASS'
+      - name: Publish only when requested
+        if: ${{ inputs.publish == true }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add Casks casks.json
+          git commit -m 'Onboard qualified application'
+          git push origin HEAD:main
+          echo 'Onboarding publication: PASS'
+      - name: Test-only result
+        if: ${{ inputs.publish != true }}
+        run: |
+          echo 'Validation passed; publish=false, main unchanged.'
+          git status --short
