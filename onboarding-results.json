@@ -8,5 +8,15 @@
     "message": "Official Homebrew cask already exists.",
     "checked_at": "12/26/2026 0802",
     "timezone": "America/New_York"
+  },
+  {
+    "repository": "hehehai/VoxtMini",
+    "status": "created",
+    "provider": "personal_tap",
+    "cask": "voxtmini",
+    "cask_url": null,
+    "message": "New cask generated and awaiting workflow publication.",
+    "checked_at": "12/26/2026 0914",
+    "timezone": "America/New_York"
   }
 ]
