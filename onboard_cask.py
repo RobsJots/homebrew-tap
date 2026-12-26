@@ -5,6 +5,8 @@ Supports a single versioned ZIP containing one signed .app at its root.
 Ambiguous or unsupported distributions require manual review.
 """
 import hashlib
+from datetime import datetime
+from zoneinfo import ZoneInfo
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -14,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import urllib.parse
+import urllib.error
 import urllib.request
 import zipfile
 
@@ -151,8 +154,78 @@ def inspect(asset, repo, tag, version):
                 'sha': digest.hexdigest(), 'url': versioned_url(url, tag, asset['name'], version)}
 
 
+
+def report(repo, status, message, provider=None, cask=None, cask_url=None):
+    """One current result per repository, in US Eastern 24-hour time."""
+    path = ROOT / 'onboarding-results.json'
+    entries = json.loads(path.read_text()) if path.exists() else []
+    if not isinstance(entries, list):
+        fail('Onboarding results must be a JSON array')
+    entry = {'repository': repo, 'status': status, 'provider': provider,
+             'cask': cask, 'cask_url': cask_url, 'message': message,
+             'checked_at': datetime.now(ZoneInfo('America/New_York')).strftime('%m/%d/%Y %H%M'),
+             'timezone': 'America/New_York'}
+    entries = [e for e in entries if e.get('repository', '').lower() != repo.lower()]
+    entries.append(entry)
+    entries.sort(key=lambda e: e['repository'].lower())
+    path.write_text(json.dumps(entries, indent=2, ensure_ascii=False) + '\n')
+    print('Onboarding outcome: ' + status + ': ' + message)
+
+
+def repo_from_github_url(url):
+    """Only exact GitHub owner/repo provenance, never fuzzy name matching."""
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        if parsed.hostname not in ('github.com', 'www.github.com'):
+            return None
+        parts = parsed.path.strip('/').split('/')
+        if len(parts) < 2:
+            return None
+        return (parts[0] + '/' + parts[1]).lower()
+    except (ValueError, AttributeError):
+        return None
+
+
+def official_cask(repo):
+    """Check complete official Homebrew index before creating anything.
+
+    A same-token but different-origin entry is ambiguous, not a match.
+    """
+    req = urllib.request.Request('https://formulae.brew.sh/api/cask.json',
+                                 headers={'User-Agent': 'homebrew-tap-onboarder'})
+    with urllib.request.urlopen(req, timeout=90) as response:
+        items = json.load(response)
+    if not isinstance(items, list):
+        fail('Unexpected Homebrew API response')
+    matches = []
+    for item in items:
+        if item.get('tap') != 'homebrew/cask':
+            continue
+        origins = [repo_from_github_url(item.get('url', '')),
+                   repo_from_github_url(item.get('homepage', ''))]
+        if repo.lower() in origins:
+            matches.append(item)
+    if len(matches) > 1:
+        fail('Multiple official casks match upstream repository')
+    return matches[0] if matches else None
+
+
 def main(value):
     repo = normalize(value)
+    registry = json.loads((ROOT / 'casks.json').read_text())
+    if not isinstance(registry, list):
+        fail('Registry must be a JSON array')
+    managed = [c for c in registry if c.get('repository', '').lower() == repo.lower()]
+    if managed:
+        report(repo, 'already_managed', 'Application already managed by this tap.',
+               'personal_tap', managed[0]['token'])
+        return
+    official = official_cask(repo)
+    if official:
+        token = official['token']
+        report(repo, 'already_available', 'Official Homebrew cask already exists.',
+               'homebrew/cask', token, 'https://formulae.brew.sh/cask/' + token)
+        return
     metadata = api('repos/' + repo)
     if metadata.get('archived') or metadata.get('disabled'):
         fail('Repository is archived or disabled')
@@ -177,7 +250,17 @@ def main(value):
     if not isinstance(registry, list):
         fail('Registry must be a JSON array')
     if path.exists() or any(c['token'] == token or c['repository'].lower() == repo.lower() for c in registry):
-        fail('Application is already managed; refusing overwrite')
+        fail('Application token already used in this tap')
+    # A matching official token without matching upstream provenance is ambiguous.
+    req = urllib.request.Request('https://formulae.brew.sh/api/cask/' + token + '.json',
+                                 headers={'User-Agent': 'homebrew-tap-onboarder'})
+    try:
+        with urllib.request.urlopen(req, timeout=40) as response:
+            existing = json.load(response)
+        fail('Official cask token exists but upstream identity could not be confirmed: ' + existing.get('token', token))
+    except urllib.error.HTTPError as error:
+        if error.code != 404:
+            raise
     name = result['name'].removesuffix('.app')
     description = (metadata.get('description') or 'macOS application').strip().replace('\n', ' ')
     description = re.sub(r'\s+', ' ', description)[:110]
@@ -203,14 +286,22 @@ def main(value):
     path.write_text(cask)
     registry.append(config)
     registry_path.write_text(json.dumps(registry, indent=2) + '\n')
+    report(repo, 'created', 'New cask generated and awaiting workflow publication.',
+           'personal_tap', token)
     print(f'Created {path.relative_to(ROOT)} for {repo} {version}')
 
 
 if __name__ == '__main__':
+    if len(sys.argv) != 2:
+        print('Usage: onboard_cask.py https://github.com/owner/repo', file=sys.stderr)
+        sys.exit(1)
     try:
-        if len(sys.argv) != 2:
-            fail('Usage: onboard_cask.py https://github.com/owner/repo')
         main(sys.argv[1])
     except Exception as error:
-        print(str(error), file=sys.stderr)
-        sys.exit(1)
+        message = str(error)
+        try:
+            repo = normalize(sys.argv[1])
+            report(repo, 'manual_review' if message.startswith('Manual review required:') else 'failed', message)
+        except Exception as reporting_error:
+            print('Could not record result: ' + str(reporting_error), file=sys.stderr)
+            sys.exit(1)
