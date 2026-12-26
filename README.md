@@ -49,7 +49,7 @@ Publish cask and update registry/dashboard
 Install and manage the app through Homebrew
 ```
 
-A tap maintainer can submit a repository using GitHub Actions or the optional **Add to Homebrew** Apple Shortcut. The Shortcut sends a request and finishes; the work happens remotely. The dashboard and workflow logs show the outcome.
+You can add applications through GitHub Actions or the optional Add to Homebrew Apple Shortcut. Once submitted, GitHub handles the processing automatically. You can follow the results through the dashboard or GitHub Actions.
 
 ## Installing an application from a tap
 
