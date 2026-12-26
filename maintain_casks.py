@@ -71,64 +71,24 @@ def update(config):
     if not url.endswith('/' + asset['name']):
         fail(token + ': asset URL/filename mismatch')
 
-    with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp)
-        archive = root / 'application.zip'
-        extracted = root / 'extracted'
-        extracted.mkdir()
-        digest = hashlib.sha256()
-        req = urllib.request.Request(url, headers={'User-Agent': 'homebrew-tap-maintainer'})
-        with urllib.request.urlopen(req, timeout=120) as response, archive.open('wb') as output:
-            while block := response.read(1024 * 1024):
-                digest.update(block)
-                output.write(block)
-                if output.tell() > config['max_bytes']:
-                    fail(token + ': archive exceeded size limit')
-        if archive.stat().st_size != asset['size']:
-            fail(token + ': downloaded size mismatch')
-        with zipfile.ZipFile(archive) as z:
-            if z.testzip():
-                fail(token + ': corrupt ZIP archive')
-            info_name = config['app'] + '/Contents/Info.plist'
-            if info_name not in z.namelist():
-                fail(token + ': application metadata missing')
-        run('ditto', '-x', '-k', str(archive), str(extracted))
-        app = extracted / config['app']
-        with (app / 'Contents/Info.plist').open('rb') as f:
-            info = plistlib.load(f)
-        if info.get('CFBundleIdentifier') != config['bundle_id']:
-            fail(token + ': bundle identifier mismatch')
-        if info.get('CFBundleShortVersionString') != version:
-            fail(token + ': application version mismatch')
-        executable_name = info.get('CFBundleExecutable')
-        if not executable_name:
-            fail(token + ': executable missing')
-        executable = app / 'Contents/MacOS' / executable_name
-        if not executable.is_file():
-            fail(token + ': executable missing')
-        run('codesign', '--verify', '--deep', '--strict', str(app))
-        run('spctl', '--assess', '--type', 'execute', str(app))
-        architectures = subprocess.check_output(['lipo', '-archs', str(executable)], text=True).split()
-        if not set(config['architectures']).issubset(architectures):
-            fail(token + ': architecture mismatch')
+    # Reuse the exact same archive qualification for onboarding and maintenance.
+    # Refuse changed bundle identity or architecture support.
+    from onboard_cask import inspect
+    qualified = inspect(asset, config['repository'], tag, version)
+    if qualified['bundle_id'] != config['bundle_id'] or qualified['name'] != config['app']:
+        fail(token + ': application identity changed')
+    if set(qualified['archs']) != set(config['architectures']):
+        fail(token + ': architecture changed; manual review required')
+    if asset['name'].lower().rsplit('.', 1)[-1] != config.get('archive_type', 'zip'):
+        fail(token + ': distribution format changed')
+    versioned_url = qualified['url']
+    digest_hex = qualified['sha']
 
-        # Homebrew needs an interpolated version token, not a literal versioned URL.
-        # Replace only the verified version components; preserve the release's build number.
-        if url.count(version) < 2:
-            fail(token + ': URL does not contain version in tag and artifact')
-        versioned_url = url.replace('/' + tag + '/', '/v#{version}/', 1)
-        filename = asset['name']
-        if filename.count(version) != 1:
-            fail(token + ': asset filename version is ambiguous')
-        versioned_url = versioned_url.replace('/' + filename, '/' + filename.replace(version, '#{version}', 1), 1)
-        if versioned_url.count('#{version}') != 2:
-            fail(token + ': version interpolation failed')
-
-        updated = text.replace(version_match.group(0), '  version "' + version + '"', 1)
-        updated = updated.replace(checksum_match.group(0), '  sha256 "' + digest.hexdigest() + '"', 1)
-        updated = updated.replace(url_match.group(0), '  url "' + versioned_url + '"', 1)
-        path.write_text(updated)
-        print(token + ': qualified ' + old + ' -> ' + version)
+    updated = text.replace(version_match.group(0), '  version "' + version + '"', 1)
+    updated = updated.replace(checksum_match.group(0), '  sha256 "' + digest_hex + '"', 1)
+    updated = updated.replace(url_match.group(0), '  url "' + versioned_url + '"', 1)
+    path.write_text(updated)
+    print(token + ': qualified ' + old + ' -> ' + version)
 
 
 def main():

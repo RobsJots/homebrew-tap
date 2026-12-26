@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Conservatively create a Homebrew cask from a GitHub repository URL.
 
-Supports a single versioned ZIP containing one signed .app at its root.
+Supports versioned ZIP and DMG releases containing one signed .app.
 Ambiguous or unsupported distributions require manual review.
 """
 import hashlib
@@ -74,12 +74,21 @@ def candidates(release):
     result = []
     for asset in release['assets']:
         name = asset['name']
-        if not name.lower().endswith('.zip') or not MIN_BYTES <= asset['size'] <= MAX_BYTES:
+        if not name.lower().endswith(('.zip', '.dmg')) or not MIN_BYTES <= asset['size'] <= MAX_BYTES:
             continue
         if re.search(r'(source|symbols|debug|delta|patch|windows|linux|android|ios)', name, re.I):
             continue
         result.append(asset)
     return result
+
+
+def verify_app(app, executable):
+    subprocess.run(['codesign', '--verify', '--deep', '--strict', str(app)], check=True)
+    subprocess.run(['spctl', '--assess', '--type', 'execute', str(app)], check=True)
+    archs = command('lipo', '-archs', str(executable)).split()
+    if not set(archs).intersection({'arm64', 'x86_64'}):
+        fail('No supported macOS architecture')
+    return archs
 
 
 def inspect(asset, repo, tag, version):
@@ -88,7 +97,7 @@ def inspect(asset, repo, tag, version):
     if not url.startswith(prefix) or not url.endswith('/' + asset['name']):
         fail('Download provenance mismatch')
     with tempfile.TemporaryDirectory() as tmp:
-        archive = Path(tmp) / 'app.zip'
+        archive = Path(tmp) / ('app.dmg' if asset['name'].lower().endswith('.dmg') else 'app.zip')
         digest = hashlib.sha256()
         req = urllib.request.Request(url, headers={'User-Agent': 'homebrew-tap-onboarder'})
         with urllib.request.urlopen(req, timeout=120) as response, archive.open('wb') as output:
@@ -99,57 +108,84 @@ def inspect(asset, repo, tag, version):
                     fail('Download exceeds safety limit')
         if archive.stat().st_size != asset['size']:
             fail('Downloaded size differs from release metadata')
-        with zipfile.ZipFile(archive) as z:
-            if z.testzip():
-                fail('Corrupt ZIP')
-            names = z.namelist()
-            plists = [n for n in names if re.fullmatch(r'[^/]+\.app/Contents/Info\.plist', n)]
-            if len(plists) != 1:
-                fail('Expected exactly one root-level .app bundle in ZIP')
-            app_name = plists[0].split('/')[0]
-            info = plistlib.loads(z.read(plists[0]))
-            if info.get('CFBundleShortVersionString') != version:
-                fail('Bundle version differs from release version')
-            bundle_id = info.get('CFBundleIdentifier')
-            executable_name = info.get('CFBundleExecutable')
-            if not bundle_id or not executable_name or '/' in executable_name:
-                fail('Missing or invalid application identity')
-            # Check archive paths and symlinks before extraction. macOS .app
-            # frameworks routinely use legitimate internal symlinks.
-            for item in z.infolist():
-                p = PurePosixPath(item.filename)
-                if p.is_absolute() or '..' in p.parts or '\\' in item.filename:
-                    fail('Unsafe ZIP path')
-                mode = (item.external_attr >> 16) & 0o170000
-                if mode == 0o120000:
-                    target = z.read(item).decode('utf-8', errors='strict')
-                    if not target or target.startswith('/') or '\\' in target or '\x00' in target:
-                        fail('Unsafe symlink target')
-                    # Resolve the link lexically relative to its parent.
-                    parts = list(p.parent.parts)
-                    for component in PurePosixPath(target).parts:
-                        if component in ('', '.'):
-                            continue
-                        if component == '..':
-                            if not parts:
-                                fail('Symlink escapes archive')
-                            parts.pop()
-                        else:
-                            parts.append(component)
-                    if not parts or parts[0] != app_name:
-                        fail('Symlink escapes application bundle')
-        extracted = Path(tmp) / 'unpacked'
-        extracted.mkdir()
-        subprocess.run(['ditto', '-x', '-k', str(archive), str(extracted)], check=True)
-        app = extracted / app_name
-        executable = app / 'Contents' / 'MacOS' / executable_name
-        if not executable.is_file():
-            fail('Executable missing')
-        subprocess.run(['codesign', '--verify', '--deep', '--strict', str(app)], check=True)
-        subprocess.run(['spctl', '--assess', '--type', 'execute', str(app)], check=True)
-        archs = command('lipo', '-archs', str(executable)).split()
-        if not set(archs).intersection({'arm64', 'x86_64'}):
-            fail('No supported macOS architecture')
+        if archive.suffix == '.dmg':
+            mount = Path(tmp) / 'mounted'
+            mount.mkdir()
+            subprocess.run(['hdiutil', 'verify', str(archive)], check=True, stdout=subprocess.DEVNULL)
+            attached = False
+            try:
+                subprocess.run(['hdiutil', 'attach', '-readonly', '-nobrowse', '-noautoopen',
+                                '-mountpoint', str(mount), str(archive)], check=True,
+                               stdout=subprocess.DEVNULL)
+                attached = True
+                apps = [p for p in mount.iterdir() if p.name.endswith('.app') and p.is_dir() and not p.is_symlink()]
+                if len(apps) != 1:
+                    fail('Expected exactly one root-level .app in DMG')
+                app_name = apps[0].name
+                app = apps[0]
+                with (app / 'Contents' / 'Info.plist').open('rb') as f:
+                    info = plistlib.load(f)
+                if info.get('CFBundleShortVersionString') != version:
+                    fail('Bundle version differs from release version')
+                bundle_id = info.get('CFBundleIdentifier')
+                executable_name = info.get('CFBundleExecutable')
+                if not bundle_id or not executable_name or '/' in executable_name:
+                    fail('Missing or invalid application identity')
+                executable = app / 'Contents' / 'MacOS' / executable_name
+                if not executable.is_file():
+                    fail('Executable missing')
+                archs = verify_app(app, executable)
+            finally:
+                if attached:
+                    subprocess.run(['hdiutil', 'detach', str(mount)], check=True, stdout=subprocess.DEVNULL)
+        else:
+            with zipfile.ZipFile(archive) as z:
+                if z.testzip():
+                    fail('Corrupt ZIP')
+                names = z.namelist()
+                plists = [n for n in names if re.fullmatch(r'[^/]+\.app/Contents/Info\.plist', n)]
+                if len(plists) != 1:
+                    fail('Expected exactly one root-level .app bundle in ZIP')
+                app_name = plists[0].split('/')[0]
+                info = plistlib.loads(z.read(plists[0]))
+                if info.get('CFBundleShortVersionString') != version:
+                    fail('Bundle version differs from release version')
+                bundle_id = info.get('CFBundleIdentifier')
+                executable_name = info.get('CFBundleExecutable')
+                if not bundle_id or not executable_name or '/' in executable_name:
+                    fail('Missing or invalid application identity')
+                # Check archive paths and symlinks before extraction. macOS .app
+                # frameworks routinely use legitimate internal symlinks.
+                for item in z.infolist():
+                    p = PurePosixPath(item.filename)
+                    if p.is_absolute() or '..' in p.parts or '\\' in item.filename:
+                        fail('Unsafe ZIP path')
+                    mode = (item.external_attr >> 16) & 0o170000
+                    if mode == 0o120000:
+                        target = z.read(item).decode('utf-8', errors='strict')
+                        if not target or target.startswith('/') or '\\' in target or '\x00' in target:
+                            fail('Unsafe symlink target')
+                        # Resolve the link lexically relative to its parent.
+                        parts = list(p.parent.parts)
+                        for component in PurePosixPath(target).parts:
+                            if component in ('', '.'):
+                                continue
+                            if component == '..':
+                                if not parts:
+                                    fail('Symlink escapes archive')
+                                parts.pop()
+                            else:
+                                parts.append(component)
+                        if not parts or parts[0] != app_name:
+                            fail('Symlink escapes application bundle')
+            extracted = Path(tmp) / 'unpacked'
+            extracted.mkdir()
+            subprocess.run(['ditto', '-x', '-k', str(archive), str(extracted)], check=True)
+            app = extracted / app_name
+            executable = app / 'Contents' / 'MacOS' / executable_name
+            if not executable.is_file():
+                fail('Executable missing')
+            archs = verify_app(app, executable)
         return {'name': app_name, 'bundle_id': bundle_id, 'archs': archs,
                 'sha': digest.hexdigest(), 'url': versioned_url(url, tag, asset['name'], version)}
 
@@ -237,10 +273,11 @@ def main(value):
     assets = candidates(release)
     # Deliberately refuse to guess among multiple distributions.
     if len(assets) != 1:
-        fail(f'Found {len(assets)} candidate ZIPs; exactly one required: ' + ', '.join(a['name'] for a in assets))
+        fail(f'Found {len(assets)} candidate ZIP/DMG assets; exactly one required: ' + ', '.join(a['name'] for a in assets))
     result = inspect(assets[0], repo, tag, version)
-    if set(result['archs']) != {'arm64', 'x86_64'}:
-        fail('Single-architecture cask requires explicit Homebrew architecture handling')
+    archset = set(result['archs'])
+    if not archset <= {'arm64', 'x86_64'} or not archset:
+        fail('Unexpected application architectures')
     token = re.sub(r'[^a-z0-9]+', '-', result['name'].removesuffix('.app').lower()).strip('-')
     if not token or not re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*', token):
         fail('Could not derive valid cask token')
@@ -267,6 +304,8 @@ def main(value):
     def ruby(s):
         return s.replace('\\', '\\\\').replace('"', '\\"').replace('#{', '\\#{')
     # URL must preserve Homebrew interpolation; do not escape #{version}.
+    arch_requirement = ('  depends_on arch: :arm64\n' if archset == {'arm64'} else
+                        '  depends_on arch: :intel\n' if archset == {'x86_64'} else '')
     cask = (f'cask "{token}" do\n'
             f'  version "{version}"\n'
             f'  sha256 "{result["sha"]}"\n\n'
@@ -274,14 +313,15 @@ def main(value):
             f'  name "{ruby(name)}"\n'
             f'  desc "{ruby(description)}"\n'
             f'  homepage "https://github.com/{repo}"\n\n'
-            f'  app "{ruby(result["name"])}"\n'
+            f'{arch_requirement}  app "{ruby(result["name"])}"\n'
             'end\n')
     # The updater needs an exact filename regex and stable release naming.
     regex = re.escape(assets[0]['name']).replace(re.escape(version), '{version}', 1)
     config = {'token': token, 'repository': repo, 'asset_regex': regex,
               'app': result['name'], 'bundle_id': result['bundle_id'],
               'architectures': sorted(result['archs']),
-              'min_bytes': MIN_BYTES, 'max_bytes': MAX_BYTES}
+              'min_bytes': MIN_BYTES, 'max_bytes': MAX_BYTES,
+              'archive_type': assets[0]['name'].rsplit('.', 1)[-1].lower()}
     path.parent.mkdir(exist_ok=True)
     path.write_text(cask)
     registry.append(config)
