@@ -1,0 +1,42 @@
+name: Remove managed cask
+on:
+  workflow_dispatch:
+    inputs:
+      token:
+        description: Exact cask token from casks.json
+        required: true
+        type: string
+      publish:
+        description: Commit removal to main (unchecked = dry run)
+        required: true
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency:
+  group: maintain-casks
+  cancel-in-progress: false
+jobs:
+  remove:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Remove registered cask and update results
+        env:
+          CASK_TOKEN: ${{ inputs.token }}
+        run: python3 remove_cask.py "$CASK_TOKEN"
+      - name: Validate changes
+        run: |
+          python3 -m json.tool casks.json >/dev/null
+          python3 -m json.tool onboarding-results.json >/dev/null
+          git diff --check
+          git status --short
+      - name: Publish removal
+        if: ${{ inputs.publish == true }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A -- Casks casks.json onboarding-results.json
+          git commit -m 'Remove managed cask'
+          git push origin HEAD:main
