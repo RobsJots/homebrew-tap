@@ -1,280 +1,131 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Homebrew Onboarding Results</title>
-  <style>
-    :root {
-      color-scheme: light dark;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    }
-    body {
-      max-width: 1100px;
-      margin: 0 auto;
-      padding: 28px 18px;
-      line-height: 1.5;
-    }
-    header { margin-bottom: 25px; }
-    h1 {
-      margin-bottom: 4px;
-      font-size: clamp(1.5rem, 4vw, 2.4rem);
-    }
-    .muted { opacity: .72; }
-    .controls {
-      display: flex;
-      gap: 10px;
-      flex-wrap: wrap;
-      margin: 18px 0;
-    }
-    input, select {
-      font: inherit;
-      border: 1px solid #8887;
-      border-radius: 9px;
-      padding: 10px 12px;
-      background: transparent;
-      color: inherit;
-    }
-    input { flex: 1 1 260px; }
-    .panel {
-      overflow-x: auto;
-      border: 1px solid #8885;
-      border-radius: 12px;
-    }
-    table {
-      border-collapse: collapse;
-      width: 100%;
-      min-width: 660px;
-    }
-    th, td {
-      padding: 12px 14px;
-      border-bottom: 1px solid #8883;
-      text-align: left;
-      vertical-align: top;
-    }
-    th {
-      font-weight: 650;
-      cursor: pointer;
-      user-select: none;
-      background: #8881;
-    }
-    tr:last-child td { border-bottom: 0; }
-    a { color: #2677ce; }
-    .badge {
-      display: inline-block;
-      border-radius: 6px;
-      padding: 2px 7px;
-      background: #8882;
-      font-size: .9rem;
-      white-space: nowrap;
-    }
-    .created { background: #1b9c5b2a; }
-    .already_available, .already_managed {
-      background: #3279dc29;
-    }
-    .manual_review, .unsupported {
-      background: #e5a00035;
-    }
-    .failed { background: #d33b4233; }
-    #message { padding: 10px 0; }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Homebrew Onboarding Results</title>
+<style>
+:root {
+  color-scheme: light dark;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+body {
+  max-width: 1250px;
+  margin: 0 auto;
+  padding: 28px 18px;
+  line-height: 1.5;
+}
+header { margin-bottom: 25px; }
+h1 {
+  margin-bottom: 4px;
+  font-size: clamp(1.5rem, 4vw, 2.4rem);
+}
+.muted { opacity: .72; }
+.controls {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+}
+input, select, button {
+  font: inherit;
+  border: 1px solid #8887;
+  border-radius: 9px;
+  padding: 10px 12px;
+  background: transparent;
+  color: inherit;
+}
+input { flex: 1 1 260px; }
+.panel {
+  overflow-x: auto;
+  border: 1px solid #8885;
+  border-radius: 12px;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+  min-width: 850px;
+}
+th, td {
+  padding: 12px 14px;
+  border-bottom: 1px solid #8883;
+  text-align: left;
+  vertical-align: top;
+}
+th {
+  font-weight: 650;
+  background: #8881;
+}
+tr:last-child td { border-bottom: 0; }
+a { color: #2677ce; }
+.badge {
+  display: inline-block;
+  border-radius: 6px;
+  padding: 2px 7px;
+  background: #8882;
+  font-size: .9rem;
+  white-space: nowrap;
+}
+.created { background: #1b9c5b2a; }
+.already_available, .already_managed {
+  background: #3279dc29;
+}
+.manual_review, .unsupported, .removed {
+  background: #e5a00035;
+}
+.failed { background: #d33b4233; }
+#message { padding: 10px 0; }
+.token { white-space: nowrap; }
+.copy {
+  margin-left: 8px;
+  padding: 4px 9px;
+  cursor: pointer;
+}
+.copy:disabled {
+  cursor: default;
+  opacity: .5;
+}
+</style>
 </head>
 <body>
-  <header>
-    <h1>Homebrew Onboarding</h1>
-    <div class="muted">
-      Read-only results from this repository · Times shown in US Eastern, 24-hour format
-    </div>
-  </header>
 
-  <div class="controls">
-    <input
-      id="search"
-      type="search"
-      placeholder="Search repository, cask or message"
-      aria-label="Search results"
-    >
-    <select id="status" aria-label="Filter status">
-      <option value="">All outcomes</option>
-    </select>
-    <select id="sort" aria-label="Sort results">
-      <option value="checked_at">Newest first</option>
-      <option value="repository">Repository A–Z</option>
-      <option value="status">Status A–Z</option>
-    </select>
+<header>
+  <h1>Homebrew Onboarding</h1>
+  <div class="muted">
+    Read-only results from this repository ·
+    Times shown in US Eastern, 24-hour format
   </div>
+</header>
 
-  <div id="message" role="status">Loading results…</div>
+<div class="controls">
+  <input
+    id="search"
+    type="search"
+    placeholder="Search repository, cask, token or message"
+    aria-label="Search results"
+  >
+  <select id="status" aria-label="Filter status">
+    <option value="">All outcomes</option>
+  </select>
+  <select id="sort" aria-label="Sort results">
+    <option value="checked_at">Newest first</option>
+    <option value="repository">Repository A–Z</option>
+    <option value="status">Status A–Z</option>
+  </select>
+</div>
 
-  <div class="panel">
-    <table>
-      <thead>
-        <tr>
-          <th>Repository</th>
-          <th>Status</th>
-          <th>Homebrew cask</th>
-          <th>Checked (ET)</th>
-          <th>Details</th>
-        </tr>
-      </thead>
-      <tbody id="rows"></tbody>
-    </table>
-  </div>
+<div id="message" role="status">Loading results…</div>
 
-  <script>
-    'use strict';
-
-    const $ = id => document.getElementById(id);
-
-    const path = location.pathname.split('/').filter(Boolean);
-    const owner = location.hostname.split('.')[0];
-    const repository = path[0];
-
-    const dataUrl =
-      `https://raw.githubusercontent.com/${encodeURIComponent(owner)}/${encodeURIComponent(repository)}/main/onboarding-results.json`;
-
-    let entries = [];
-
-    function cell(row, text) {
-      const td = document.createElement('td');
-      td.textContent = text ?? '';
-      row.append(td);
-      return td;
-    }
-
-    function linkCell(row, label, url) {
-      const td = document.createElement('td');
-
-      if (url && /^https:\/\//.test(url)) {
-        const a = document.createElement('a');
-        a.href = url;
-        a.textContent = label;
-        a.rel = 'noopener noreferrer';
-        td.append(a);
-      } else {
-        td.textContent = label || '—';
-      }
-
-      row.append(td);
-    }
-
-    function dateKey(e) {
-      const s = e.checked_at || '';
-      const m = s.match(/^(\d\d)\/(\d\d)\/(\d{4}) (\d{4})$/);
-
-      return m
-        ? `${m[3]}${m[1]}${m[2]}${m[4]}`
-        : '';
-    }
-
-    function render() {
-      const term = $('search').value.toLowerCase().trim();
-      const status = $('status').value;
-      const sort = $('sort').value;
-
-      const filtered = entries.filter(e =>
-        (!status || e.status === status) &&
-        [e.repository, e.status, e.cask, e.message].some(v =>
-          String(v || '').toLowerCase().includes(term)
-        )
-      );
-
-      filtered.sort((a, b) =>
-        sort === 'checked_at'
-          ? dateKey(b).localeCompare(dateKey(a))
-          : String(a[sort] || '').localeCompare(
-              String(b[sort] || '')
-            )
-      );
-
-      $('rows').replaceChildren();
-
-      for (const e of filtered) {
-        const tr = document.createElement('tr');
-        const repo = String(e.repository || '');
-
-        linkCell(
-          tr,
-          repo,
-          /^[-\w.]+\/[-\w.]+$/.test(repo)
-            ? `https://github.com/${repo}`
-            : ''
-        );
-
-        const badgeTd = document.createElement('td');
-        const badge = document.createElement('span');
-
-        badge.className =
-          'badge ' +
-          String(e.status || '').replace(/[^a-z_]/g, '');
-
-        badge.textContent =
-          String(e.status || '').replaceAll('_', ' ');
-
-        badgeTd.append(badge);
-        tr.append(badgeTd);
-
-        linkCell(tr, e.cask || '—', e.cask_url);
-        cell(tr, e.checked_at || '—');
-        cell(tr, e.message || '');
-
-        $('rows').append(tr);
-      }
-
-      $('message').textContent =
-        `${filtered.length} of ${entries.length} results`;
-    }
-
-    async function load() {
-      try {
-        if (!owner || !repository) {
-          throw Error('Could not identify GitHub Pages repository');
-        }
-
-        const response = await fetch(
-          dataUrl + '?t=' + Date.now(),
-          { cache: 'no-store' }
-        );
-
-        if (!response.ok) {
-          throw Error('HTTP ' + response.status);
-        }
-
-        const data = await response.json();
-
-        if (!Array.isArray(data)) {
-          throw Error('Expected a JSON array');
-        }
-
-        entries = data;
-
-        for (
-          const status of
-          [...new Set(entries.map(e => e.status).filter(Boolean))].sort()
-        ) {
-          const option = document.createElement('option');
-          option.value = status;
-          option.textContent = status.replaceAll('_', ' ');
-          $('status').append(option);
-        }
-
-        render();
-
-      } catch (error) {
-        $('message').textContent =
-          'Could not load onboarding-results.json: ' +
-          error.message;
-      }
-    }
-
-    for (const id of ['search', 'status', 'sort']) {
-      $(id).addEventListener(
-        id === 'search' ? 'input' : 'change',
-        render
-      );
-    }
-
-    load();
-  </script>
-</body>
-</html>
+<div class="panel">
+  <table>
+    <thead>
+      <tr>
+        <th>Repository</th>
+        <th>Status</th>
+        <th>Homebrew cask</th>
+        <th>Removal token</th>
+        <th>Checked (ET)</th>
+        <th>Details</th>
+      </tr>
+    </thead>
+    
