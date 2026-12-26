@@ -1,1 +1,12 @@
-[]
+[
+  {
+    "repository": "alejandrobujan/tendedero",
+    "status": "already_available",
+    "provider": "homebrew/cask",
+    "cask": "tendedero",
+    "cask_url": "https://formulae.brew.sh/cask/tendedero",
+    "message": "Official Homebrew cask already exists.",
+    "checked_at": "12/26/2026 0802",
+    "timezone": "America/New_York"
+  }
+]
