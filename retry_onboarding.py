@@ -64,6 +64,30 @@ def evidence_for(job):
     return bool(CAPACITY.search(diagnostic))
 
 
+def diagnose(run_id):
+    """Read-only diagnostics; no rerun requests or secrets in output."""
+    if not run_id.isdecimal():
+        raise ValueError('Run ID must be numeric')
+    run = request('GET', '/actions/runs/' + run_id)
+    print('Run:', run_id, 'status:', run.get('status'),
+          'conclusion:', run.get('conclusion'), 'attempt:', run.get('run_attempt'))
+    jobs = request('GET', '/actions/runs/' + run_id + '/jobs?per_page=100&filter=latest').get('jobs', [])
+    for job in jobs:
+        print('Job:', job.get('name'), 'conclusion:', job.get('conclusion'),
+              'runner:', job.get('runner_name'), 'steps:', len(job.get('steps') or []),
+              'started:', job.get('started_at'))
+        check_id = str(job.get('check_run_url') or '').rstrip('/').split('/')[-1]
+        if check_id.isdecimal():
+            check = request('GET', '/check-runs/' + check_id)
+            output = check.get('output') or {}
+            for field in ('title', 'summary', 'text'):
+                value = str(output.get(field) or '').strip()
+                if value:
+                    print('Check', field + ':', value[:2000])
+            print('Explicit capacity match:', bool(CAPACITY.search(' '.join(
+                str(output.get(field) or '') for field in ('title', 'summary', 'text')))))
+
+
 def main():
     now = dt.datetime.now(dt.timezone.utc)
     runs = request('GET', '/actions/workflows/' + WORKFLOW + '/runs?status=failure&per_page=100')
@@ -96,7 +120,11 @@ def main():
 
 if __name__ == '__main__':
     try:
-        main()
+        diagnostic_id = os.environ.get('DIAGNOSE_RUN_ID', '').strip()
+        if diagnostic_id:
+            diagnose(diagnostic_id)
+        else:
+            main()
     except (urllib.error.HTTPError, urllib.error.URLError, ValueError, KeyError) as error:
         print('Retry controller error:', error, file=sys.stderr)
         sys.exit(1)
