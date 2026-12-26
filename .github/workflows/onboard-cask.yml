@@ -42,6 +42,7 @@ jobs:
             echo 'Expected exactly one cask during initial onboarding test' >&2
             exit 1
           fi
+          mkdir -p "$tap_dir/Casks"
           cp "${files[0]}" "$tap_dir/Casks/"
           token=$(basename "${files[0]}" .rb)
           brew audit --cask "$GITHUB_REPOSITORY_OWNER/tap/$token"
