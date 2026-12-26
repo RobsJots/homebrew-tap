@@ -1,34 +1,43 @@
 name: Retry onboarding runner capacity
+
 on:
+  workflow_run:
+    workflows: ["Onboard GitHub application"]
+    types: [completed]
   schedule:
-    - cron: '2,7,12,17,22,27,32,37,42,47,52,57 * * * *'
+    - cron: '2/5 * * * *'
   workflow_dispatch:
     inputs:
       execute_retries:
-        description: Execute eligible retries (unchecked = test only)
+        description: 'Execute eligible retries (unchecked = diagnostic only)'
         type: boolean
         default: false
       diagnose_run_id:
-        description: Optional failed run ID to inspect (read-only)
-        type: string
+        description: 'Optional failed onboarding run ID'
         required: false
-        default: ''
+        type: string
+
 permissions:
   actions: write
   checks: read
   contents: read
+
 concurrency:
-  group: retry-onboarding-controller
+  group: retry-onboarding-${{ github.event.workflow_run.id || github.run_id }}
   cancel-in-progress: false
+
 jobs:
   retry:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'failure'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 125
     steps:
-      - uses: actions/checkout@v7
-      - name: Inspect runner failures and request eligible reruns
+      - uses: actions/checkout@v4
+      - name: Retry confirmed capacity failures
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT_RUN_ID: ${{ github.event.workflow_run.id || '' }}
           DIAGNOSE_RUN_ID: ${{ inputs.diagnose_run_id || '' }}
-          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && !inputs.execute_retries }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.execute_retries != true }}
+          WAIT_FOR_ELIGIBILITY: ${{ github.event_name == 'workflow_run' }}
         run: python3 retry_onboarding.py
