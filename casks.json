@@ -1,15 +1,1 @@
-[
-  {
-    "token": "ultimate-lemmings",
-    "repository": "ErikVeland/Lemmings",
-    "asset_regex": "UltimateLemmings-{version}-build[0-9]+-slim\\.zip",
-    "app": "Ultimate Lemmings.app",
-    "bundle_id": "academy.glasscode.lemmings",
-    "architectures": [
-      "arm64",
-      "x86_64"
-    ],
-    "min_bytes": 10000000,
-    "max_bytes": 1000000000
-  }
-]
+[]
