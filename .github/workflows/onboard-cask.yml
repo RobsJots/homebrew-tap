@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       publish:
-        description: Publish validated cask to main (unchecked = test only)
+        description: Publish outcome to main (and new cask if qualified)
         required: true
         type: boolean
         default: false
@@ -32,29 +32,39 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY_URL: ${{ inputs.repository_url }}
         run: python3 onboard_cask.py "$REPOSITORY_URL"
-      - name: Audit generated cask
+      - name: Validate result and audit new cask when created
+        shell: bash
+        env:
+          REPOSITORY_URL: ${{ inputs.repository_url }}
         run: |
+          python3 -m json.tool onboarding-results.json >/dev/null
+          status=$(python3 -c 'import json,os; rows=json.load(open("onboarding-results.json")); repo=os.environ["REPOSITORY_URL"].split("github.com/",1)[-1].split("/releases",1)[0].strip("/").lower(); print(next(x["status"] for x in rows if x["repository"].lower()==repo))')
+          echo "Onboarding status: $status"
+          if [ "$status" != created ]; then
+            echo 'No new cask to audit'
+            exit 0
+          fi
           brew tap "$GITHUB_REPOSITORY_OWNER/tap"
           brew trust "$GITHUB_REPOSITORY_OWNER/tap"
           tap_dir=$(brew --repository "$GITHUB_REPOSITORY_OWNER/tap")
-          files=(Casks/*.rb)
-          if [ "${#files[@]}" -ne 1 ]; then
-            echo 'Expected exactly one cask during initial onboarding test' >&2
-            exit 1
-          fi
           mkdir -p "$tap_dir/Casks"
-          cp "${files[0]}" "$tap_dir/Casks/"
-          token=$(basename "${files[0]}" .rb)
-          brew audit --cask "$GITHUB_REPOSITORY_OWNER/tap/$token"
-          python3 -m json.tool casks.json >/dev/null
+          while IFS= read -r file; do
+            cp "$file" "$tap_dir/Casks/"
+            token=$(basename "$file" .rb)
+            brew audit --cask "$GITHUB_REPOSITORY_OWNER/tap/$token"
+          done < <(git ls-files --others --exclude-standard 'Casks/*.rb')
           echo 'Onboarding validation: PASS'
-      - name: Publish only when requested
+      - name: Publish outcome and qualified cask
         if: ${{ inputs.publish == true }}
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add Casks casks.json
-          git commit -m 'Onboard qualified application'
+          git add onboarding-results.json casks.json Casks
+          if git diff --cached --quiet; then
+            echo 'Nothing to publish'
+            exit 0
+          fi
+          git commit -m 'Record onboarding outcome'
           git push origin HEAD:main
           echo 'Onboarding publication: PASS'
       - name: Test-only result
