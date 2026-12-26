@@ -11,12 +11,12 @@
   },
   {
     "repository": "hehehai/VoxtMini",
-    "status": "removed",
+    "status": "created",
     "provider": "personal_tap",
     "cask": "voxtmini",
     "cask_url": null,
-    "message": "Removed from personal tap; installed applications unaffected.",
-    "checked_at": "12/26/2026 0926",
+    "message": "New cask generated and awaiting workflow publication.",
+    "checked_at": "12/26/2026 1327",
     "timezone": "America/New_York"
   }
 ]
