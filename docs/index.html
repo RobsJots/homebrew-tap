@@ -128,4 +128,405 @@ a { color: #2677ce; }
         <th>Details</th>
       </tr>
     </thead>
-    
+    <tbody id="rows"></tbody>
+  </table>
+</div>
+
+<script>
+'use strict';
+
+const $ = id => document.getElementById(id);
+
+const path = location.pathname.split('/').filter(Boolean);
+const owner = location.hostname.split('.')[0];
+const repository = path[0];
+
+const baseUrl =
+  `https://raw.githubusercontent.com/${encodeURIComponent(owner)}/${encodeURIComponent(repository)}/main/`;
+
+const apiBase =
+  `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repository)}/contents/`;
+
+let entries = [];
+
+function cell(row, text) {
+  const td = document.createElement('td');
+  td.textContent = text ?? '';
+  row.append(td);
+  return td;
+}
+
+function linkCell(row, label, url) {
+  const td = document.createElement('td');
+
+  if (url && /^https:\/\//.test(url)) {
+    const a = document.createElement('a');
+    a.href = url;
+    a.textContent = label;
+    a.rel = 'noopener noreferrer';
+    td.append(a);
+  } else {
+    td.textContent = label || '—';
+  }
+
+  row.append(td);
+}
+
+function dateKey(e) {
+  const m = String(e.checked_at || '')
+    .match(/^(\d\d)\/(\d\d)\/(\d{4}) (\d{4})$/);
+
+  return m
+    ? `${m[3]}${m[1]}${m[2]}${m[4]}`
+    : '';
+}
+
+function addTokenCell(row, entry) {
+  const td = document.createElement('td');
+  td.className = 'token';
+
+  // Only casks belonging to this tap are removable
+  // through its removal workflow.
+  const token =
+    entry.provider === 'personal_tap' &&
+    /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(entry.cask || '')
+      ? entry.cask
+      : '';
+
+  if (!token) {
+    td.textContent = '—';
+  } else {
+    const code = document.createElement('code');
+    code.textContent = token;
+    td.append(code);
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'copy';
+    button.textContent = 'Copy';
+
+    button.setAttribute(
+      'aria-label',
+      `Copy removal token ${token}`
+    );
+
+    if (entry.status === 'removed') {
+      button.disabled = true;
+      button.title = 'This cask has already been removed';
+    } else {
+      button.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(token);
+          button.textContent = 'Copied!';
+
+          setTimeout(() => {
+            button.textContent = 'Copy';
+          }, 1600);
+
+        } catch {
+          // If clipboard access is denied, select the
+          // token so it can be copied manually.
+          const range = document.createRange();
+          range.selectNodeContents(code);
+
+          const selection = window.getSelection();
+          selection.removeAllRanges();
+          selection.addRange(range);
+
+          button.textContent = 'Select & copy';
+        }
+      });
+    }
+
+    td.append(button);
+  }
+
+  row.append(td);
+}
+
+function render() {
+  const term = $('search').value.toLowerCase().trim();
+  const status = $('status').value;
+  const sort = $('sort').value;
+
+  const filtered = entries.filter(e =>
+    (!status || e.status === status) &&
+    [e.repository, e.status, e.cask, e.message].some(v =>
+      String(v || '').toLowerCase().includes(term)
+    )
+  );
+
+  filtered.sort((a, b) =>
+    sort === 'checked_at'
+      ? dateKey(b).localeCompare(dateKey(a))
+      : String(a[sort] || '').localeCompare(
+          String(b[sort] || '')
+        )
+  );
+
+  $('rows').replaceChildren();
+
+  for (const e of filtered) {
+    const tr = document.createElement('tr');
+    const repo = String(e.repository || '');
+
+    linkCell(
+      tr,
+      repo,
+      /^[-\w.]+\/[-\w.]+$/.test(repo)
+        ? `https://github.com/${repo}`
+        : ''
+    );
+
+    const badgeTd = document.createElement('td');
+    const badge = document.createElement('span');
+
+    badge.className =
+      'badge ' +
+      String(e.status || '').replace(/[^a-z_]/g, '');
+
+    badge.textContent =
+      String(e.status || '').replaceAll('_', ' ');
+
+    badgeTd.append(badge);
+    tr.append(badgeTd);
+
+    linkCell(tr, e.cask || '—', e.cask_url);
+    addTokenCell(tr, e);
+    cell(tr, e.checked_at || '—');
+    cell(tr, e.message || '');
+
+    $('rows').append(tr);
+  }
+
+  $('message').textContent =
+    `${filtered.length} of ${entries.length} results`;
+}
+
+async function readJson(filename) {
+  // Try raw GitHub first, then GitHub's Contents API.
+  const urls = [
+    baseUrl + filename,
+    apiBase + filename + '?ref=main'
+  ];
+
+  const errors = [];
+
+  for (const url of urls) {
+    const controller = new AbortController();
+
+    const timer = setTimeout(() => {
+      controller.abort();
+    }, 10000);
+
+    try {
+      const separator = url.includes('?') ? '&' : '?';
+
+      const response = await fetch(
+        url + separator + 't=' + Date.now(),
+        {
+          cache: 'no-store',
+          signal: controller.signal
+        }
+      );
+
+      if (!response.ok) {
+        throw Error('HTTP ' + response.status);
+      }
+
+      const body = await response.json();
+
+      // Raw GitHub returns the JSON array directly.
+      if (Array.isArray(body)) {
+        return body;
+      }
+
+      // GitHub's Contents API returns Base64 content.
+      if (
+        body &&
+        body.encoding === 'base64' &&
+        typeof body.content === 'string'
+      ) {
+        const decoded = atob(
+          body.content.replace(/\s/g, '')
+        );
+
+        const bytes = Uint8Array.from(
+          decoded,
+          c => c.charCodeAt(0)
+        );
+
+        const parsed = JSON.parse(
+          new TextDecoder().decode(bytes)
+        );
+
+        if (Array.isArray(parsed)) {
+          return parsed;
+        }
+      }
+
+      throw Error('Expected a JSON array');
+
+    } catch (error) {
+      errors.push(error.message);
+
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  throw Error(
+    filename + ': ' + errors.join('; ')
+  );
+}
+
+async function load() {
+  try {
+    if (!owner || !repository) {
+      throw Error(
+        'Could not identify GitHub Pages repository'
+      );
+    }
+
+    $('message').textContent = 'Loading results…';
+
+    // Load both sources independently.
+    // A failure in one must not hide the other.
+    const [results, managed] = await Promise.allSettled([
+      readJson('onboarding-results.json'),
+      readJson('casks.json')
+    ]);
+
+    if (
+      results.status === 'rejected' &&
+      managed.status === 'rejected'
+    ) {
+      throw Error(
+        results.reason.message +
+        ' | ' +
+        managed.reason.message
+      );
+    }
+
+    const reported =
+      results.status === 'fulfilled'
+        ? results.value
+        : [];
+
+    const registry =
+      managed.status === 'fulfilled'
+        ? managed.value
+        : [];
+
+    const byRepo = new Map();
+
+    // Preserve onboarding outcomes.
+    for (const item of reported) {
+      if (
+        item &&
+        typeof item.repository === 'string'
+      ) {
+        byRepo.set(
+          item.repository.toLowerCase(),
+          item
+        );
+      }
+    }
+
+    // Add registered applications that predate
+    // onboarding-results.json.
+    for (const item of registry) {
+      if (
+        !item ||
+        typeof item.repository !== 'string' ||
+        typeof item.token !== 'string'
+      ) {
+        continue;
+      }
+
+      const key = item.repository.toLowerCase();
+      const existing = byRepo.get(key);
+
+      // The registry is authoritative for applications
+      // currently managed by this tap.
+      if (
+        !existing ||
+        existing.status === 'removed' ||
+        existing.status === 'already_available'
+      ) {
+        byRepo.set(key, {
+          repository: item.repository,
+          status: 'already_managed',
+          provider: 'personal_tap',
+          cask: item.token,
+          checked_at: existing?.checked_at || '',
+          message: 'Managed by this tap (registry entry).'
+        });
+
+      } else if (
+        existing.provider === 'personal_tap'
+      ) {
+        byRepo.set(key, {
+          ...existing,
+          cask: item.token
+        });
+      }
+    }
+
+    entries = [...byRepo.values()];
+
+    // Rebuild status filters.
+    $('status').replaceChildren(
+      new Option('All outcomes', '')
+    );
+
+    const statuses = [
+      ...new Set(
+        entries.map(e => e.status).filter(Boolean)
+      )
+    ].sort();
+
+    for (const status of statuses) {
+      $('status').append(
+        new Option(
+          status.replaceAll('_', ' '),
+          status
+        )
+      );
+    }
+
+    render();
+
+    // Report partial failures without hiding
+    // successfully retrieved records.
+    const warnings = [results, managed].filter(
+      x => x.status === 'rejected'
+    );
+
+    if (warnings.length) {
+      $('message').textContent +=
+        ' · Partial data: ' +
+        warnings.map(
+          x => x.reason.message
+        ).join('; ');
+    }
+
+  } catch (error) {
+    $('message').textContent =
+      'Could not load dashboard data: ' +
+      error.message;
+  }
+}
+
+for (const id of ['search', 'status', 'sort']) {
+  $(id).addEventListener(
+    id === 'search' ? 'input' : 'change',
+    render
+  );
+}
+
+load();
+</script>
+
+</body>
+</html>
