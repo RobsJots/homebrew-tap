@@ -30,15 +30,36 @@ def fail(message):
 
 
 def normalize(value):
-    url = urllib.parse.urlsplit(value.strip())
-    if url.scheme != 'https' or url.hostname not in ('github.com', 'www.github.com') or url.username or url.password or url.port:
+    """Accept one GitHub repo URL or a Shortcut list of identical URLs.
+
+    Reject mixed repositories and non-URL text; never silently choose a target.
+    """
+    if not isinstance(value, str) or not value.strip():
+        fail('Missing repository URL')
+    raw = value.strip()
+    # Apple Shortcuts may stringify a URL list as [url\nurl] or url\nurl.
+    matches = list(re.finditer(r'https://[^\s,\[\]"\']+', raw))
+    if not matches:
         fail('Expected an HTTPS github.com repository or releases URL')
-    parts = [urllib.parse.unquote(p) for p in url.path.strip('/').split('/')]
-    if len(parts) < 2 or not all(re.fullmatch(r'[A-Za-z0-9_.-]+', p) for p in parts[:2]):
-        fail('Invalid repository owner/name')
-    if len(parts) > 2 and parts[2] not in ('releases',):
-        fail('Use the repository or releases page, not an arbitrary subpage')
-    return '/'.join(parts[:2])
+    residue = re.sub(r'https://[^\s,\[\]"\']+', '', raw)
+    if residue.strip(' \t\r\n,[]"\''):
+        fail('Unexpected text mixed with repository URLs')
+    repositories = []
+    for match in matches:
+        url = urllib.parse.urlsplit(match.group().rstrip('/'))
+        if (url.scheme != 'https' or url.hostname not in ('github.com', 'www.github.com')
+                or url.username or url.password or url.port or url.query or url.fragment):
+            fail('Expected an HTTPS github.com repository or releases URL')
+        parts = [urllib.parse.unquote(p) for p in url.path.strip('/').split('/')]
+        if len(parts) < 2 or not all(re.fullmatch(r'[A-Za-z0-9_.-]+', p) for p in parts[:2]):
+            fail('Invalid repository owner/name')
+        if len(parts) > 2 and (parts[2] != 'releases' or
+                              (len(parts) > 3 and parts[3] not in ('', 'latest', 'tag'))):
+            fail('Use the repository or releases page, not an arbitrary subpage')
+        repositories.append('/'.join(parts[:2]))
+    if len({repo.casefold() for repo in repositories}) != 1:
+        fail('Multiple different GitHub repositories supplied')
+    return repositories[0]
 
 
 def headers():
