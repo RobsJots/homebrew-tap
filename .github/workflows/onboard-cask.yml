@@ -1,5 +1,4 @@
 name: Onboard GitHub application
-
 on:
   workflow_dispatch:
     inputs:
@@ -8,18 +7,15 @@ on:
         required: true
         type: string
       publish:
-        description: Publish outcome to main (and new cask if qualified)
+        description: Publish cask and result to main
         required: true
         type: boolean
         default: false
-
 permissions:
   contents: write
-
 concurrency:
   group: maintain-casks
   cancel-in-progress: false
-
 jobs:
   onboard:
     runs-on: macos-15
@@ -56,7 +52,9 @@ jobs:
           echo 'Onboarding validation: PASS'
       - name: Publish outcome and qualified cask
         if: ${{ inputs.publish == true }}
+        shell: bash
         run: |
+          set -euo pipefail
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add onboarding-results.json casks.json Casks
@@ -65,6 +63,10 @@ jobs:
             exit 0
           fi
           git commit -m 'Record onboarding outcome'
+          # Another commit (e.g. dashboard editing) may have landed
+          # while the runner was inspecting the release.
+          git fetch origin main
+          git rebase origin/main
           git push origin HEAD:main
           echo 'Onboarding publication: PASS'
       - name: Test-only result
