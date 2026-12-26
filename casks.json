@@ -11,18 +11,5 @@
     ],
     "min_bytes": 1000000,
     "max_bytes": 1000000000
-  },
-  {
-    "token": "voxtmini",
-    "repository": "hehehai/VoxtMini",
-    "asset_regex": "VoxtMini\\.{version}\\.arm64\\.dmg",
-    "app": "VoxtMini.app",
-    "bundle_id": "dev.hehehai.voxtmini",
-    "architectures": [
-      "arm64"
-    ],
-    "min_bytes": 1000000,
-    "max_bytes": 1000000000,
-    "archive_type": "dmg"
   }
 ]
