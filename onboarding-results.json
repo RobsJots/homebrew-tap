@@ -11,12 +11,12 @@
   },
   {
     "repository": "ErikVeland/Lemmings",
-    "status": "removed",
+    "status": "created",
     "provider": "personal_tap",
     "cask": "ultimate-lemmings",
     "cask_url": null,
-    "message": "Removed from personal tap; installed applications unaffected.",
-    "checked_at": "12/26/2026 1416",
+    "message": "New cask generated and awaiting workflow publication.",
+    "checked_at": "12/26/2026 1539",
     "timezone": "America/New_York"
   },
   {
