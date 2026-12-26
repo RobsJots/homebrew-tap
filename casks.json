@@ -1,18 +1,5 @@
 [
   {
-    "token": "ultimate-lemmings",
-    "repository": "ErikVeland/Lemmings",
-    "asset_regex": "UltimateLemmings\\-{version}\\-build131\\-slim\\.zip",
-    "app": "Ultimate Lemmings.app",
-    "bundle_id": "academy.glasscode.lemmings",
-    "architectures": [
-      "arm64",
-      "x86_64"
-    ],
-    "min_bytes": 1000000,
-    "max_bytes": 1000000000
-  },
-  {
     "token": "voxtmini",
     "repository": "hehehai/VoxtMini",
     "asset_regex": "VoxtMini\\.{version}\\.arm64\\.dmg",

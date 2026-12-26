@@ -10,6 +10,16 @@
     "timezone": "America/New_York"
   },
   {
+    "repository": "ErikVeland/Lemmings",
+    "status": "removed",
+    "provider": "personal_tap",
+    "cask": "ultimate-lemmings",
+    "cask_url": null,
+    "message": "Removed from personal tap; installed applications unaffected.",
+    "checked_at": "12/26/2026 1416",
+    "timezone": "America/New_York"
+  },
+  {
     "repository": "hehehai/VoxtMini",
     "status": "created",
     "provider": "personal_tap",
