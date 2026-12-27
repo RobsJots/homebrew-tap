@@ -17,6 +17,7 @@ CAPACITY = re.compile(r'capacity constraints|runner capacity|out of capacity|job
 BACKOFF = (300, 600, 1200, 1800)
 MAX_ATTEMPTS = 8
 MAX_AGE = 7200
+ELIGIBLE_WORKFLOWS = {'onboard-cask.yml', 'maintain-casks.yml'}
 
 
 def api(method, path):
@@ -64,7 +65,7 @@ def wait_for_next_attempt(run_id, old_attempt, deadline):
         time.sleep(45)
         run = run_info(run_id)
         if run.get('conclusion') == 'cancelled':
-            print('Onboarding cancelled; stopping controller', flush=True)
+            print('Workflow cancelled; stopping controller', flush=True)
             return False
         if int(run.get('run_attempt', 1)) > old_attempt and run.get('status') == 'completed':
             return True
@@ -75,6 +76,10 @@ def wait_for_next_attempt(run_id, old_attempt, deadline):
 def process(run_id):
     while True:
         run = run_info(run_id)
+        workflow_path = str(run.get('path') or '').split('@', 1)[0].rsplit('/', 1)[-1]
+        if workflow_path not in ELIGIBLE_WORKFLOWS:
+            print('Workflow not eligible for capacity retry:', workflow_path, flush=True)
+            return
         attempt = int(run.get('run_attempt', 1))
         status, conclusion = run.get('status'), run.get('conclusion')
         print('Run:', run_id, 'attempt:', attempt, 'status:', status, 'conclusion:', conclusion, flush=True)
@@ -104,7 +109,7 @@ def process(run_id):
             time.sleep(min(45, max(1, ready_at - time.time())))
             latest = run_info(run_id)
             if latest.get('conclusion') == 'cancelled':
-                print('Onboarding cancelled during backoff; stopping', flush=True)
+                print('Workflow cancelled during backoff; stopping', flush=True)
                 return
             if latest.get('status') != 'completed' or int(latest.get('run_attempt', 1)) != attempt:
                 print('Another attempt started; stopping this controller', flush=True)
