@@ -1,8 +1,8 @@
 cask "ultimate-lemmings" do
-  version "3.5"
-  sha256 "c0ddf4193405fcec7fd8110ebb221c54f7d64d7cd119bee6e10b63be43422f59"
+  version "3.6"
+  sha256 "110c045d56107acf13695606ca00ef0248cdf3a5dde6563d524a5d09b03b2ef8"
 
-  url "https://github.com/ErikVeland/Lemmings/releases/download/v#{version}/UltimateLemmings-#{version}-build131-slim.zip"
+  url "https://github.com/ErikVeland/Lemmings/releases/download/v#{version}/UltimateLemmings-#{version}-build132-slim.zip"
   name "Ultimate Lemmings"
   desc "macOS application"
   homepage "https://github.com/ErikVeland/Lemmings"
