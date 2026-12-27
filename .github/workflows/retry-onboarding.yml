@@ -1,19 +1,22 @@
-name: Retry onboarding runner capacity
+name: Retry Runner Capacity
 
 on:
   workflow_run:
-    workflows: ["Onboard GitHub application"]
+    workflows:
+      - Onboard GitHub application
+      - Maintain custom casks
     types: [completed]
   workflow_dispatch:
     inputs:
-      execute_retries:
-        description: 'Execute eligible retries (unchecked = diagnostic only)'
-        type: boolean
-        default: false
       diagnose_run_id:
-        description: 'Optional onboarding run ID'
+        description: 'Optional workflow run ID for inspection or manual retry'
         required: false
         type: string
+      execute_retries:
+        description: 'Actually rerun confirmed capacity failures (unchecked = diagnostic only)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   actions: write
@@ -21,21 +24,20 @@ permissions:
   contents: read
 
 concurrency:
-  group: retry-onboarding-${{ github.event.workflow_run.id || github.run_id }}
-  cancel-in-progress: true
+  group: capacity-retry-${{ github.event.workflow_run.id || inputs.diagnose_run_id || github.run_id }}
+  cancel-in-progress: false
 
 jobs:
-  retry:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'failure'
+  recover:
     runs-on: ubuntu-latest
     timeout-minutes: 125
+    env:
+      GH_TOKEN: ${{ github.token }}
+      EVENT_RUN_ID: ${{ github.event.workflow_run.id || '' }}
+      DIAGNOSE_RUN_ID: ${{ inputs.diagnose_run_id || '' }}
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.execute_retries != true }}
+      MONITOR: 'true'
     steps:
-      - uses: actions/checkout@v7
-      - name: Retry confirmed capacity failures
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EVENT_RUN_ID: ${{ github.event.workflow_run.id || '' }}
-          DIAGNOSE_RUN_ID: ${{ inputs.diagnose_run_id || '' }}
-          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.execute_retries != true }}
-          MONITOR: ${{ github.event_name == 'workflow_run' }}
+      - uses: actions/checkout@v4
+      - name: Recover confirmed runner-capacity failures
         run: python3 retry_onboarding.py
