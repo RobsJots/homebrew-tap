@@ -30,36 +30,15 @@ def fail(message):
 
 
 def normalize(value):
-    """Accept one GitHub repo URL or a Shortcut list of identical URLs.
-
-    Reject mixed repositories and non-URL text; never silently choose a target.
-    """
-    if not isinstance(value, str) or not value.strip():
-        fail('Missing repository URL')
-    raw = value.strip()
-    # Apple Shortcuts may stringify a URL list as [url\nurl] or url\nurl.
-    matches = list(re.finditer(r'https://[^\s,\[\]"\']+', raw))
-    if not matches:
+    url = urllib.parse.urlsplit(value.strip())
+    if url.scheme != 'https' or url.hostname not in ('github.com', 'www.github.com') or url.username or url.password or url.port:
         fail('Expected an HTTPS github.com repository or releases URL')
-    residue = re.sub(r'https://[^\s,\[\]"\']+', '', raw)
-    if residue.strip(' \t\r\n,[]"\''):
-        fail('Unexpected text mixed with repository URLs')
-    repositories = []
-    for match in matches:
-        url = urllib.parse.urlsplit(match.group().rstrip('/'))
-        if (url.scheme != 'https' or url.hostname not in ('github.com', 'www.github.com')
-                or url.username or url.password or url.port or url.query or url.fragment):
-            fail('Expected an HTTPS github.com repository or releases URL')
-        parts = [urllib.parse.unquote(p) for p in url.path.strip('/').split('/')]
-        if len(parts) < 2 or not all(re.fullmatch(r'[A-Za-z0-9_.-]+', p) for p in parts[:2]):
-            fail('Invalid repository owner/name')
-        if len(parts) > 2 and (parts[2] != 'releases' or
-                              (len(parts) > 3 and parts[3] not in ('', 'latest', 'tag'))):
-            fail('Use the repository or releases page, not an arbitrary subpage')
-        repositories.append('/'.join(parts[:2]))
-    if len({repo.casefold() for repo in repositories}) != 1:
-        fail('Multiple different GitHub repositories supplied')
-    return repositories[0]
+    parts = [urllib.parse.unquote(p) for p in url.path.strip('/').split('/')]
+    if len(parts) < 2 or not all(re.fullmatch(r'[A-Za-z0-9_.-]+', p) for p in parts[:2]):
+        fail('Invalid repository owner/name')
+    if len(parts) > 2 and parts[2] not in ('releases',):
+        fail('Use the repository or releases page, not an arbitrary subpage')
+    return '/'.join(parts[:2])
 
 
 def headers():
@@ -101,41 +80,6 @@ def candidates(release):
             continue
         result.append(asset)
     return result
-
-
-def select_candidate(assets):
-    """Prefer clearly identified standard macOS releases; never break a tie by filename.
-
-    This only chooses which archive to *inspect*. It cannot bypass bundle,
-    signature, version, Gatekeeper, or architecture qualification.
-    """
-    if len(assets) <= 1:
-        return assets
-
-    def rank(asset):
-        name = asset['name'].lower()
-        parts = set(re.split(r'[^a-z0-9]+', name))
-        # A portable distribution is less suitable for Homebrew Cask.
-        standard = 0 if 'portable' in parts else 1
-        # Explicit macOS architecture is stronger evidence than an unlabeled ZIP.
-        mac_specific = 1 if parts & {'mac', 'macos', 'osx', 'darwin', 'aarch64', 'arm64', 'universal', 'universal2'} else 0
-        # Universal is preferred; Apple Silicon over Intel when otherwise equal.
-        arch = (3 if parts & {'universal', 'universal2'} else
-                2 if parts & {'aarch64', 'arm64', 'apple', 'silicon'} else
-                1 if parts & {'x64', 'x86', 'x86_64', 'amd64', 'intel'} else 0)
-        dmg = 1 if name.endswith('.dmg') else 0
-        return (standard, mac_specific, arch, dmg)
-
-    scores = [(rank(asset), asset) for asset in assets]
-    best = max(score for score, _ in scores)
-    winners = [asset for score, asset in scores if score == best]
-    if len(winners) != 1:
-        fail('Multiple equally preferred ZIP/DMG assets; manual review required: '
-             + ', '.join(a['name'] for a in winners))
-    chosen = winners[0]
-    print('Automatic asset preference:', chosen['name'],
-          '(selected from', len(assets), 'eligible archive candidates)')
-    return [chosen]
 
 
 def verify_app(app, executable):
@@ -302,6 +246,28 @@ def official_cask(repo):
     return matches[0] if matches else None
 
 
+def select_candidate(assets):
+    """Choose a uniquely preferred standard macOS archive; qualification is unchanged."""
+    if len(assets) <= 1:
+        return assets
+    def rank(a):
+        name = a['name'].lower()
+        parts = set(re.split(r'[^a-z0-9]+', name))
+        standard = int('portable' not in parts)
+        mac = int(bool(parts & {'mac', 'macos', 'osx', 'darwin', 'arm64', 'aarch64', 'universal', 'universal2'}))
+        arch = (3 if parts & {'universal', 'universal2'} else
+                2 if parts & {'arm64', 'aarch64'} else
+                1 if parts & {'intel', 'x64', 'amd64'} else 0)
+        return (standard, mac, arch, int(name.endswith('.dmg')))
+    ranked = [(rank(a), a) for a in assets]
+    best = max(score for score, _ in ranked)
+    winners = [a for score, a in ranked if score == best]
+    if len(winners) != 1:
+        fail('Equally preferred release archives: ' + ', '.join(a['name'] for a in winners))
+    print('Preferred release archive:', winners[0]['name'])
+    return winners
+
+
 def main(value, selected_asset=""):
     repo = normalize(value)
     registry = json.loads((ROOT / 'casks.json').read_text())
@@ -327,12 +293,11 @@ def main(value, selected_asset=""):
         fail('Release tag is not an eligible numeric version')
     version = tag.removeprefix('v')
     assets = candidates(release)
-    # A clear standard macOS distribution may be selected automatically.
+    # Deliberately refuse to guess among multiple distributions.
     if selected_asset:
-        chosen = [a for a in assets if a['name'] == selected_asset]
-        if len(chosen) != 1:
-            fail('Selected asset is not an eligible release artifact: ' + selected_asset)
-        assets = chosen
+        assets = [a for a in assets if a['name'] == selected_asset]
+        if len(assets) != 1:
+            fail('Selected asset is not an eligible release artifact')
     else:
         assets = select_candidate(assets)
     if len(assets) != 1:
@@ -380,6 +345,7 @@ def main(value, selected_asset=""):
             'end\n')
     # The updater needs an exact filename regex and stable release naming.
     regex = re.escape(assets[0]['name']).replace(re.escape(version), '{version}', 1)
+    regex = re.sub(r'build[0-9]+', 'build[0-9]+', regex)
     config = {'token': token, 'repository': repo, 'asset_regex': regex,
               'app': result['name'], 'bundle_id': result['bundle_id'],
               'architectures': sorted(result['archs']),
@@ -396,7 +362,7 @@ def main(value, selected_asset=""):
 
 if __name__ == '__main__':
     if len(sys.argv) not in (2, 3):
-        print('Usage: onboard_cask.py https://github.com/owner/repo [exact_asset_name]', file=sys.stderr)
+        print('Usage: onboard_cask.py https://github.com/owner/repo', file=sys.stderr)
         sys.exit(1)
     try:
         main(sys.argv[1], sys.argv[2] if len(sys.argv) == 3 else "")
