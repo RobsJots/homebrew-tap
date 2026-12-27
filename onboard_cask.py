@@ -103,6 +103,41 @@ def candidates(release):
     return result
 
 
+def select_candidate(assets):
+    """Prefer clearly identified standard macOS releases; never break a tie by filename.
+
+    This only chooses which archive to *inspect*. It cannot bypass bundle,
+    signature, version, Gatekeeper, or architecture qualification.
+    """
+    if len(assets) <= 1:
+        return assets
+
+    def rank(asset):
+        name = asset['name'].lower()
+        parts = set(re.split(r'[^a-z0-9]+', name))
+        # A portable distribution is less suitable for Homebrew Cask.
+        standard = 0 if 'portable' in parts else 1
+        # Explicit macOS architecture is stronger evidence than an unlabeled ZIP.
+        mac_specific = 1 if parts & {'mac', 'macos', 'osx', 'darwin', 'aarch64', 'arm64', 'universal', 'universal2'} else 0
+        # Universal is preferred; Apple Silicon over Intel when otherwise equal.
+        arch = (3 if parts & {'universal', 'universal2'} else
+                2 if parts & {'aarch64', 'arm64', 'apple', 'silicon'} else
+                1 if parts & {'x64', 'x86', 'x86_64', 'amd64', 'intel'} else 0)
+        dmg = 1 if name.endswith('.dmg') else 0
+        return (standard, mac_specific, arch, dmg)
+
+    scores = [(rank(asset), asset) for asset in assets]
+    best = max(score for score, _ in scores)
+    winners = [asset for score, asset in scores if score == best]
+    if len(winners) != 1:
+        fail('Multiple equally preferred ZIP/DMG assets; manual review required: '
+             + ', '.join(a['name'] for a in winners))
+    chosen = winners[0]
+    print('Automatic asset preference:', chosen['name'],
+          '(selected from', len(assets), 'eligible archive candidates)')
+    return [chosen]
+
+
 def verify_app(app, executable):
     subprocess.run(['codesign', '--verify', '--deep', '--strict', str(app)], check=True)
     subprocess.run(['spctl', '--assess', '--type', 'execute', str(app)], check=True)
@@ -267,7 +302,7 @@ def official_cask(repo):
     return matches[0] if matches else None
 
 
-def main(value):
+def main(value, selected_asset=""):
     repo = normalize(value)
     registry = json.loads((ROOT / 'casks.json').read_text())
     if not isinstance(registry, list):
@@ -292,7 +327,14 @@ def main(value):
         fail('Release tag is not an eligible numeric version')
     version = tag.removeprefix('v')
     assets = candidates(release)
-    # Deliberately refuse to guess among multiple distributions.
+    # A clear standard macOS distribution may be selected automatically.
+    if selected_asset:
+        chosen = [a for a in assets if a['name'] == selected_asset]
+        if len(chosen) != 1:
+            fail('Selected asset is not an eligible release artifact: ' + selected_asset)
+        assets = chosen
+    else:
+        assets = select_candidate(assets)
     if len(assets) != 1:
         fail(f'Found {len(assets)} candidate ZIP/DMG assets; exactly one required: ' + ', '.join(a['name'] for a in assets))
     result = inspect(assets[0], repo, tag, version)
@@ -353,11 +395,11 @@ def main(value):
 
 
 if __name__ == '__main__':
-    if len(sys.argv) != 2:
-        print('Usage: onboard_cask.py https://github.com/owner/repo', file=sys.stderr)
+    if len(sys.argv) not in (2, 3):
+        print('Usage: onboard_cask.py https://github.com/owner/repo [exact_asset_name]', file=sys.stderr)
         sys.exit(1)
     try:
-        main(sys.argv[1])
+        main(sys.argv[1], sys.argv[2] if len(sys.argv) == 3 else "")
     except Exception as error:
         message = str(error)
         try:
