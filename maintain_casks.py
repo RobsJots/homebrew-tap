@@ -57,6 +57,15 @@ def update(config):
 
     pattern = config['asset_regex'].replace('{version}', re.escape(version))
     assets = [a for a in release['assets'] if re.fullmatch(pattern, a['name'])]
+    if not assets:
+        # Onboarding historically captured the *old* build number literally.
+        # Allow only that numeric build segment to change, retaining every
+        # other filename constraint (slim/full, extension, platform, etc.).
+        flexible = re.sub(r'build[0-9]+', 'build[0-9]+', pattern)
+        if flexible != pattern:
+            assets = [a for a in release['assets'] if re.fullmatch(flexible, a['name'])]
+            if assets:
+                print(token + ': matching updated upstream build number')
     if len(assets) != 1:
         fail(token + ': expected exactly one matching complete archive')
     asset = assets[0]
