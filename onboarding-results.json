@@ -31,12 +31,12 @@
   },
   {
     "repository": "Macro-Deck-App/Macro-Deck",
-    "status": "manual_review",
-    "provider": null,
-    "cask": null,
+    "status": "created",
+    "provider": "personal_tap",
+    "cask": "macro-deck",
     "cask_url": null,
-    "message": "Manual review required: Found 2 candidate ZIP/DMG assets; exactly one required: Macro.Deck_3.1.2_aarch64.dmg, Macro.Deck_3.1.2_x64-portable.zip",
-    "checked_at": "12/27/2026 1139",
+    "message": "New cask generated and awaiting workflow publication.",
+    "checked_at": "12/27/2026 1218",
     "timezone": "America/New_York"
   }
 ]

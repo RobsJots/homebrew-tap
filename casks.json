@@ -25,5 +25,18 @@
     "min_bytes": 1000000,
     "max_bytes": 1000000000,
     "archive_type": "zip"
+  },
+  {
+    "token": "macro-deck",
+    "repository": "Macro-Deck-App/Macro-Deck",
+    "asset_regex": "Macro\\.Deck_{version}_aarch64\\.dmg",
+    "app": "Macro Deck.app",
+    "bundle_id": "app.macro-deck.macrodeck",
+    "architectures": [
+      "arm64"
+    ],
+    "min_bytes": 1000000,
+    "max_bytes": 1000000000,
+    "archive_type": "dmg"
   }
 ]
