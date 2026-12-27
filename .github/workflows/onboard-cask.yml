@@ -6,6 +6,10 @@ on:
         description: GitHub repository or releases URL
         required: true
         type: string
+      asset_name:
+        description: 'Optional exact release asset filename after manual review; blank for automatic selection'
+        required: false
+        type: string
       publish:
         description: Publish cask and result to main
         required: true
@@ -13,6 +17,7 @@ on:
         default: false
 permissions:
   contents: write
+  issues: write
 concurrency:
   group: maintain-casks
   cancel-in-progress: false
@@ -27,7 +32,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY_URL: ${{ inputs.repository_url }}
-        run: python3 onboard_cask.py "$REPOSITORY_URL"
+          ASSET_NAME: ${{ inputs.asset_name }}
+        run: python3 onboard_cask.py "$REPOSITORY_URL" "$ASSET_NAME"
       - name: Validate result and audit new cask when created
         shell: bash
         env:
@@ -51,6 +57,7 @@ jobs:
           done < <(git ls-files --others --exclude-standard 'Casks/*.rb')
           echo 'Onboarding validation: PASS'
       - name: Publish outcome and qualified cask
+        id: publication
         if: ${{ inputs.publish == true }}
         shell: bash
         run: |
@@ -74,3 +81,10 @@ jobs:
         run: |
           echo 'Validation passed; publish=false, main unchanged.'
           git status --short
+      - name: Open or resolve manual review issue
+        if: ${{ always() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY_URL: ${{ inputs.repository_url }}
+          PUBLICATION_SUCCEEDED: ${{ steps.publication.outcome == 'success' }}
+        run: python3 review_issues.py "$REPOSITORY_URL"
