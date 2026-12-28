@@ -12,14 +12,31 @@ jobs:
     timeout-minutes: 45
     steps:
       - name: Fetch official Sparkle 2.11.1 source
-        run: |
-          git clone --depth 1 --branch 2.11.1 https://github.com/sparkle-project/Sparkle.git sparkle-src
+        run: git clone --depth 1 --branch 2.11.1 https://github.com/sparkle-project/Sparkle.git sparkle-src
       - name: Build Sparkle CLI
         shell: bash
         run: |
           set -euo pipefail
           cd sparkle-src
-          xcodebuild -project Sparkle.xcodeproj -scheme sparkle -configuration Release \
+          xcodebuild -list -json -project Sparkle.xcodeproj > "$RUNNER_TEMP/sparkle-project.json"
+          python3 - "$RUNNER_TEMP/sparkle-project.json" > "$RUNNER_TEMP/build-selection.txt" <<'PYSELECT'
+          import json, sys
+          data = json.load(open(sys.argv[1]))['project']
+          schemes = data.get('schemes', [])
+          targets = data.get('targets', [])
+          def choose(items):
+              return next((x for x in items if 'sparkle' in x.lower() and ('tool' in x.lower() or 'cli' in x.lower())), None)
+          scheme = choose(schemes)
+          target = choose(targets)
+          if scheme: print('scheme=' + scheme)
+          elif target: print('target=' + target)
+          else: raise SystemExit(f'No CLI scheme/target found. Schemes: {schemes}; Targets: {targets}')
+          PYSELECT
+          selection="$(cat "$RUNNER_TEMP/build-selection.txt")"
+          kind="${selection%%=*}"
+          name="${selection#*=}"
+          echo "Building $kind: $name"
+          xcodebuild -project Sparkle.xcodeproj "-$kind" "$name" -configuration Release \
             -derivedDataPath "$RUNNER_TEMP/sparkle-build" CODE_SIGNING_ALLOWED=NO build
       - name: Package compiled application
         shell: bash
