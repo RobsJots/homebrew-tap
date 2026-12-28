@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Event-driven GitHub hosted-runner capacity recovery, with bounded monitoring."""
+"""Retry only confirmed GitHub-hosted runner capacity failures."""
 import json
 import os
 import re
@@ -7,16 +7,19 @@ import time
 import urllib.error
 import urllib.request
 from datetime import datetime
+
 REPO = os.environ['GITHUB_REPOSITORY']
 TOKEN = os.environ['GH_TOKEN']
 RUN_ID = os.getenv('DIAGNOSE_RUN_ID', '').strip() or os.getenv('EVENT_RUN_ID', '').strip()
 DRY = os.getenv('DRY_RUN', 'true').lower() == 'true'
 MONITOR = os.getenv('MONITOR', 'false').lower() == 'true'
 CAPACITY = re.compile(r'capacity constraints|runner capacity|out of capacity|job was not acquired by runner|no runner capacity available', re.I)
-BACKOFF = (300, 600, 1200, 1800)
-MAX_ATTEMPTS = 8
+BACKOFF = (0, 30, 60)
+MAX_ATTEMPTS = 12  # Original run plus up to 11 reruns.
 MAX_AGE = 7200
 ELIGIBLE_WORKFLOWS = {'onboard-cask.yml', 'maintain-casks.yml', 'build-sparkle-cli.yml'}
+
+
 def api(method, path):
     req = urllib.request.Request('https://api.github.com/repos/' + REPO + path,
         method=method, headers={'Authorization': 'Bearer ' + TOKEN,
@@ -24,14 +27,20 @@ def api(method, path):
         'User-Agent': 'homebrew-tap-capacity-retry'})
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
-            b = r.read()
-            return json.loads(b) if b else {}
+            data = r.read()
+            return json.loads(data) if data else {}
     except urllib.error.HTTPError as e:
         raise RuntimeError(f'GitHub API {method} {path}: HTTP {e.code}') from e
+
+
 def ts(value):
     return datetime.fromisoformat(value.replace('Z', '+00:00')).timestamp()
+
+
 def run_info(run_id):
     return api('GET', f'/actions/runs/{run_id}')
+
+
 def evidence(run_id, run):
     if run.get('status') != 'completed' or run.get('conclusion') != 'failure':
         return False
@@ -49,9 +58,11 @@ def evidence(run_id, run):
                 print('Confirmed annotation:', text[:300], flush=True)
                 return True
     return False
+
+
 def wait_for_next_attempt(run_id, old_attempt, deadline):
     while time.time() < deadline:
-        time.sleep(45)
+        time.sleep(15)
         run = run_info(run_id)
         if run.get('conclusion') == 'cancelled':
             print('Workflow cancelled; stopping controller', flush=True)
@@ -60,6 +71,8 @@ def wait_for_next_attempt(run_id, old_attempt, deadline):
             return True
     print('Monitoring window expired', flush=True)
     return False
+
+
 def process(run_id):
     while True:
         run = run_info(run_id)
@@ -92,7 +105,7 @@ def process(run_id):
             if not MONITOR:
                 print('Backoff pending; controller not monitoring', flush=True)
                 return
-            time.sleep(min(45, max(1, ready_at - time.time())))
+            time.sleep(min(15, max(1, ready_at - time.time())))
             latest = run_info(run_id)
             if latest.get('conclusion') == 'cancelled':
                 print('Workflow cancelled during backoff; stopping', flush=True)
@@ -114,10 +127,14 @@ def process(run_id):
         print('Rerun requested for', run_id, flush=True)
         if not MONITOR or not wait_for_next_attempt(run_id, attempt, deadline):
             return
+
+
 def main():
     if RUN_ID:
         process(RUN_ID)
     else:
         print('No run ID supplied; no historical sweep', flush=True)
+
+
 if __name__ == '__main__':
     main()
