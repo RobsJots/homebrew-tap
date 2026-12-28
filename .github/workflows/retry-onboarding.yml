@@ -1,10 +1,10 @@
 name: Retry Runner Capacity
-
 on:
   workflow_run:
     workflows:
       - Onboard GitHub application
       - Maintain custom casks
+      - Build Sparkle CLI
     types: [completed]
   workflow_dispatch:
     inputs:
@@ -17,16 +17,13 @@ on:
         required: false
         default: false
         type: boolean
-
 permissions:
   actions: write
   checks: read
   contents: read
-
 concurrency:
   group: capacity-retry-${{ github.event.workflow_run.id || inputs.diagnose_run_id || github.run_id }}
   cancel-in-progress: false
-
 jobs:
   recover:
     runs-on: ubuntu-latest
