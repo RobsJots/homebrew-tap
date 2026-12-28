@@ -1,0 +1,39 @@
+name: Build Sparkle CLI
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Fetch official Sparkle 2.11.1 source
+        run: |
+          git clone --depth 1 --branch 2.11.1 https://github.com/sparkle-project/Sparkle.git sparkle-src
+      - name: Build Sparkle CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd sparkle-src
+          xcodebuild -project Sparkle.xcodeproj -scheme sparkle -configuration Release \
+            -derivedDataPath "$RUNNER_TEMP/sparkle-build" CODE_SIGNING_ALLOWED=NO build
+      - name: Package compiled application
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="$(find "$RUNNER_TEMP/sparkle-build/Build/Products" -type d -name sparkle.app -print -quit)"
+          test -n "$app" || { echo 'sparkle.app not found'; exit 1; }
+          test -x "$app/Contents/MacOS/sparkle"
+          mkdir -p output
+          ditto -c -k --keepParent "$app" output/sparkle-cli.zip
+      - name: Downloadable Sparkle CLI
+        uses: actions/upload-artifact@v4
+        with:
+          name: sparkle-cli-macos
+          path: output/sparkle-cli.zip
+          if-no-files-found: error
+          retention-days: 7
