@@ -1,19 +1,40 @@
 name: Build Sparkle CLI
-
 on:
   workflow_dispatch:
-
+  schedule:
+    - cron: '43 10 * * *'
 permissions:
-  contents: read
-
+  contents: write
+concurrency:
+  group: sparkle-cli-build
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: macos-15
     timeout-minutes: 45
     steps:
-      - name: Fetch official Sparkle 2.11.1 source
-        run: git clone --depth 1 --branch 2.11.1 https://github.com/sparkle-project/Sparkle.git sparkle-src
+      - name: Determine latest stable upstream release
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=$(gh api repos/sparkle-project/Sparkle/releases/latest --jq '.tag_name')
+          [[ "$tag" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Unexpected tag: $tag"; exit 1; }
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if gh release view "sparkle-cli-$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'build=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'build=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Fetch upstream source
+        if: steps.version.outputs.build == 'true'
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: git clone --depth 1 --branch "$TAG" https://github.com/sparkle-project/Sparkle.git sparkle-src
       - name: Build Sparkle CLI
+        if: steps.version.outputs.build == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -22,35 +43,45 @@ jobs:
           python3 - "$RUNNER_TEMP/sparkle-project.json" > "$RUNNER_TEMP/build-selection.txt" <<'PYSELECT'
           import json, sys
           data = json.load(open(sys.argv[1]))['project']
-          schemes = data.get('schemes', [])
-          targets = data.get('targets', [])
           def choose(items):
               return next((x for x in items if 'sparkle' in x.lower() and ('tool' in x.lower() or 'cli' in x.lower())), None)
-          scheme = choose(schemes)
-          target = choose(targets)
+          scheme = choose(data.get('schemes', []))
+          target = choose(data.get('targets', []))
           if scheme: print('scheme=' + scheme)
           elif target: print('target=' + target)
-          else: raise SystemExit(f'No CLI scheme/target found. Schemes: {schemes}; Targets: {targets}')
+          else: raise SystemExit('No CLI build scheme or target')
           PYSELECT
-          selection="$(cat "$RUNNER_TEMP/build-selection.txt")"
-          kind="${selection%%=*}"
-          name="${selection#*=}"
-          echo "Building $kind: $name"
+          selection=$(cat "$RUNNER_TEMP/build-selection.txt")
+          kind=${selection%%=*}
+          name=${selection#*=}
           xcodebuild -project Sparkle.xcodeproj "-$kind" "$name" -configuration Release \
             -derivedDataPath "$RUNNER_TEMP/sparkle-build" CODE_SIGNING_ALLOWED=NO build
-      - name: Package compiled application
+      - name: Package and verify
+        if: steps.version.outputs.build == 'true'
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
         shell: bash
         run: |
           set -euo pipefail
-          app="$(find "$RUNNER_TEMP/sparkle-build/Build/Products" -type d -name sparkle.app -print -quit)"
-          test -n "$app" || { echo 'sparkle.app not found'; exit 1; }
+          app=$(find "$RUNNER_TEMP/sparkle-build/Build/Products" -type d -name sparkle.app -print -quit)
+          test -n "$app"
           test -x "$app/Contents/MacOS/sparkle"
           mkdir -p output
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $TAG" "$app/Contents/Info.plist" || \
+            /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $TAG" "$app/Contents/Info.plist"
           ditto -c -k --keepParent "$app" output/sparkle-cli.zip
-      - name: Downloadable Sparkle CLI
-        uses: actions/upload-artifact@v4
-        with:
-          name: sparkle-cli-macos
-          path: output/sparkle-cli.zip
-          if-no-files-found: error
-          retention-days: 7
+          shasum -a 256 output/sparkle-cli.zip | awk '{print $1}' > output/sparkle-cli.zip.sha256
+          ditto -x -k output/sparkle-cli.zip "$RUNNER_TEMP/verify"
+          test -x "$RUNNER_TEMP/verify/sparkle.app/Contents/MacOS/sparkle"
+      - name: Publish persistent CLI release
+        if: steps.version.outputs.build == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "sparkle-cli-$TAG" output/sparkle-cli.zip output/sparkle-cli.zip.sha256 \
+            --repo "$GITHUB_REPOSITORY" --title "Sparkle CLI $TAG" \
+            --notes "Compiled from sparkle-project/Sparkle tag $TAG on GitHub Actions. Unsigned build." \
+            --latest=false
