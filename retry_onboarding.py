@@ -7,7 +7,6 @@ import time
 import urllib.error
 import urllib.request
 from datetime import datetime
-
 REPO = os.environ['GITHUB_REPOSITORY']
 TOKEN = os.environ['GH_TOKEN']
 RUN_ID = os.getenv('DIAGNOSE_RUN_ID', '').strip() or os.getenv('EVENT_RUN_ID', '').strip()
@@ -17,9 +16,7 @@ CAPACITY = re.compile(r'capacity constraints|runner capacity|out of capacity|job
 BACKOFF = (300, 600, 1200, 1800)
 MAX_ATTEMPTS = 8
 MAX_AGE = 7200
-ELIGIBLE_WORKFLOWS = {'onboard-cask.yml', 'maintain-casks.yml'}
-
-
+ELIGIBLE_WORKFLOWS = {'onboard-cask.yml', 'maintain-casks.yml', 'build-sparkle-cli.yml'}
 def api(method, path):
     req = urllib.request.Request('https://api.github.com/repos/' + REPO + path,
         method=method, headers={'Authorization': 'Bearer ' + TOKEN,
@@ -31,16 +28,10 @@ def api(method, path):
             return json.loads(b) if b else {}
     except urllib.error.HTTPError as e:
         raise RuntimeError(f'GitHub API {method} {path}: HTTP {e.code}') from e
-
-
 def ts(value):
     return datetime.fromisoformat(value.replace('Z', '+00:00')).timestamp()
-
-
 def run_info(run_id):
     return api('GET', f'/actions/runs/{run_id}')
-
-
 def evidence(run_id, run):
     if run.get('status') != 'completed' or run.get('conclusion') != 'failure':
         return False
@@ -58,8 +49,6 @@ def evidence(run_id, run):
                 print('Confirmed annotation:', text[:300], flush=True)
                 return True
     return False
-
-
 def wait_for_next_attempt(run_id, old_attempt, deadline):
     while time.time() < deadline:
         time.sleep(45)
@@ -71,8 +60,6 @@ def wait_for_next_attempt(run_id, old_attempt, deadline):
             return True
     print('Monitoring window expired', flush=True)
     return False
-
-
 def process(run_id):
     while True:
         run = run_info(run_id)
@@ -96,7 +83,6 @@ def process(run_id):
             print('Retry limit reached', flush=True)
             return
         delay = BACKOFF[min(attempt - 1, len(BACKOFF) - 1)]
-        # GitHub's updated_at is not necessarily the exact job completion time.
         ready_at = ts(run.get('updated_at') or run['created_at']) + delay
         deadline = ts(run['created_at']) + MAX_AGE
         if DRY:
@@ -117,7 +103,6 @@ def process(run_id):
             if time.time() >= deadline:
                 print('Two-hour window expired', flush=True)
                 return
-        # Recheck before mutating: no retry after cancellation or manual rerun.
         latest = run_info(run_id)
         if latest.get('conclusion') != 'failure' or latest.get('status') != 'completed' or int(latest.get('run_attempt', 1)) != attempt:
             print('State changed; no retry', flush=True)
@@ -129,14 +114,10 @@ def process(run_id):
         print('Rerun requested for', run_id, flush=True)
         if not MONITOR or not wait_for_next_attempt(run_id, attempt, deadline):
             return
-
-
 def main():
     if RUN_ID:
         process(RUN_ID)
     else:
         print('No run ID supplied; no historical sweep', flush=True)
-
-
 if __name__ == '__main__':
     main()
