@@ -36,6 +36,13 @@ input, select, button {
   color: inherit;
 }
 input { flex: 1 1 260px; }
+.summary { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
+.summary button { cursor:pointer; background:#8881; }
+.summary button[aria-pressed="true"] { border-color:currentColor; background:#3279dc29; }
+.detail { margin-top:7px; }
+.detail summary { cursor:pointer; font-weight:600; }
+.detail p { margin:6px 0; overflow-wrap:anywhere; }
+td { overflow-wrap:anywhere; }
 .panel {
   overflow-x: auto;
   border: 1px solid #8885;
@@ -44,7 +51,7 @@ input { flex: 1 1 260px; }
 table {
   border-collapse: collapse;
   width: 100%;
-  min-width: 850px;
+  min-width: 750px;
 }
 th, td {
   padding: 12px 14px;
@@ -85,6 +92,19 @@ a { color: #2677ce; }
   cursor: default;
   opacity: .5;
 }
+@media (max-width:740px) {
+  body { padding:16px 12px; }
+  .controls > * { width:100%; flex:1 1 100%; box-sizing:border-box; }
+  .panel { border:0; overflow:visible; }
+  table, tbody, tr, td { display:block; width:100%; box-sizing:border-box; min-width:0; }
+  thead { display:none; }
+  tr { border:1px solid #8885; border-radius:12px; padding:10px 12px; margin-bottom:12px; }
+  td { display:grid; grid-template-columns:minmax(105px,38%) minmax(0,1fr); gap:8px; padding:7px 0; border:0; }
+  td::before { content:attr(data-label); font-weight:650; opacity:.8; }
+  td:first-child { font-weight:650; }
+  .token { white-space:normal; }
+  .copy { margin:4px 0 0 8px; }
+}
 </style>
 </head>
 <body>
@@ -109,11 +129,14 @@ a { color: #2677ce; }
   </select>
   <select id="sort" aria-label="Sort results">
     <option value="checked_at">Newest first</option>
+    <option value="oldest">Oldest first</option>
+    <option value="repository_desc">Repository Z–A</option>
     <option value="repository">Repository A–Z</option>
     <option value="status">Status A–Z</option>
   </select>
 </div>
 
+<div id="summary" class="summary" aria-label="Outcome summary"></div>
 <div id="message" role="status">Loading results…</div>
 
 <div class="panel">
@@ -121,11 +144,11 @@ a { color: #2677ce; }
     <thead>
       <tr>
         <th>Repository</th>
+        <th>Created/Updated (ET)</th>
         <th>Status</th>
         <th>Homebrew cask</th>
         <th>Removal token</th>
-        <th>Checked (ET)</th>
-        <th>Details</th>
+        <th>Review</th>
       </tr>
     </thead>
     <tbody id="rows"></tbody>
@@ -148,6 +171,17 @@ const apiBase =
   `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repository)}/contents/`;
 
 let entries = [];
+let summaryFilter = '';
+const labels = {created:'Created', already_available:'Official cask available',
+  already_managed:'Managed', manual_review:'Needs review', failed:'Failed',
+  unsupported:'Unsupported', removed:'Removed'};
+const statusLabel = s => labels[s] || String(s || 'Unknown').replaceAll('_',' ');
+const isProblem = e => ['manual_review','failed','unsupported'].includes(e.status);
+const displayTime = e => e.updated_at || e.created_at || e.checked_at || '—';
+function addLabels(tr) {
+  [...tr.cells].forEach((td,i) => td.dataset.label =
+    ['Repository','Created/Updated','Status','Homebrew cask','Removal token','Review'][i]);
+}
 
 function cell(row, text) {
   const td = document.createElement('td');
@@ -173,7 +207,7 @@ function linkCell(row, label, url) {
 }
 
 function dateKey(e) {
-  const m = String(e.checked_at || '')
+  const m = String(displayTime(e) === '—' ? '' : displayTime(e))
     .match(/^(\d\d)\/(\d\d)\/(\d{4}) (\d{4})$/);
 
   return m
@@ -244,65 +278,110 @@ function addTokenCell(row, entry) {
   row.append(td);
 }
 
-function render() {
-  const term = $('search').value.toLowerCase().trim();
-  const status = $('status').value;
-  const sort = $('sort').value;
-
-  const filtered = entries.filter(e =>
-    (!status || e.status === status) &&
-    [e.repository, e.status, e.cask, e.message].some(v =>
-      String(v || '').toLowerCase().includes(term)
-    )
-  );
-
-  filtered.sort((a, b) =>
-    sort === 'checked_at'
-      ? dateKey(b).localeCompare(dateKey(a))
-      : String(a[sort] || '').localeCompare(
-          String(b[sort] || '')
-        )
-  );
-
-  $('rows').replaceChildren();
-
-  for (const e of filtered) {
-    const tr = document.createElement('tr');
-    const repo = String(e.repository || '');
-
-    linkCell(
-      tr,
-      repo,
-      /^[-\w.]+\/[-\w.]+$/.test(repo)
-        ? `https://github.com/${repo}`
-        : ''
+  function render() {
+    const term = $('search').value.toLowerCase().trim();
+    const status = $('status').value;
+    const sort = $('sort').value;
+    const filtered = entries.filter(e =>
+      (!status || e.status === status) &&
+      (!summaryFilter || (summaryFilter === 'managed'
+        ? e.provider === 'personal_tap' && e.status !== 'removed'
+        : summaryFilter === 'official' ? e.status === 'already_available'
+        : summaryFilter === 'review' ? e.status === 'manual_review'
+        : e.status === 'failed')) &&
+      [e.repository, e.status, e.cask, e.message].some(v =>
+        String(v || '').toLowerCase().includes(term))
     );
-
-    const badgeTd = document.createElement('td');
-    const badge = document.createElement('span');
-
-    badge.className =
-      'badge ' +
-      String(e.status || '').replace(/[^a-z_]/g, '');
-
-    badge.textContent =
-      String(e.status || '').replaceAll('_', ' ');
-
-    badgeTd.append(badge);
-    tr.append(badgeTd);
-
-    linkCell(tr, e.cask || '—', e.cask_url);
-    addTokenCell(tr, e);
-    cell(tr, e.checked_at || '—');
-    cell(tr, e.message || '');
-
-    $('rows').append(tr);
+    filtered.sort((a,b) => {
+      if (sort === 'checked_at' || sort === 'oldest') {
+        const cmp = dateKey(a).localeCompare(dateKey(b));
+        return sort === 'oldest' ? cmp : -cmp;
+      }
+      if (sort === 'repository_desc')
+        return String(b.repository || '').localeCompare(String(a.repository || ''));
+      return String(a[sort] || '').localeCompare(String(b[sort] || ''));
+    });
+    $('rows').replaceChildren();
+    for (const e of filtered) {
+      const tr = document.createElement('tr');
+      const repo = String(e.repository || '');
+      linkCell(tr, repo, /^[-\w.]+\/[-\w.]+$/.test(repo)
+        ? `https://github.com/${repo}` : '');
+      const when = cell(tr, displayTime(e));
+      when.title = e.updated_at ? 'Last qualified update' :
+        (e.created_at || e.status === 'created') ? 'Created' : 'Last onboarding check';
+      const badgeTd = document.createElement('td');
+      const badge = document.createElement('span');
+      badge.className = 'badge ' + String(e.status || '').replace(/[^a-z_]/g, '');
+      badge.textContent = statusLabel(e.status);
+      badgeTd.append(badge);
+      tr.append(badgeTd);
+      linkCell(tr, e.cask || '—', e.cask_url);
+      addTokenCell(tr, e);
+      const review = document.createElement('td');
+      if (isProblem(e) && e.message) {
+        const details = document.createElement('details');
+        details.className = 'detail';
+        const summary = document.createElement('summary');
+        summary.textContent = 'Inspect failure';
+        const reason = document.createElement('p');
+        reason.textContent = e.message;
+        details.append(summary, reason);
+        review.append(details);
+      } else {
+        review.textContent = '—';
+      }
+      if (e.issue_url && /^https:\/\/github\.com\//.test(e.issue_url)) {
+        const a = document.createElement('a');
+        a.href = e.issue_url;
+        a.textContent = 'GitHub issue';
+        a.rel = 'noopener noreferrer';
+        review.append(a);
+      }
+      tr.append(review);
+      addLabels(tr);
+      $('rows').append(tr);
+    }
+    $('message').textContent = `${filtered.length} of ${entries.length} results`;
   }
-
-  $('message').textContent =
-    `${filtered.length} of ${entries.length} results`;
-}
-
+  function buildSummary() {
+    const counts = [
+      ['managed','Managed',entries.filter(e => e.provider === 'personal_tap' && e.status !== 'removed').length],
+      ['official','Official',entries.filter(e => e.status === 'already_available').length],
+      ['review','Needs review',entries.filter(e => e.status === 'manual_review').length],
+      ['failed','Failed',entries.filter(e => e.status === 'failed').length]
+    ];
+    $('summary').replaceChildren();
+    for (const [key,label,count] of counts) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = `${label}: ${count}`;
+      button.setAttribute('aria-pressed', String(summaryFilter === key));
+      button.addEventListener('click', () => {
+        summaryFilter = summaryFilter === key ? '' : key;
+        buildSummary(); render();
+      });
+      $('summary').append(button);
+    }
+  }
+  async function attachIssues() {
+    // Public read-only API. An unavailable API must not hide dashboard data.
+    try {
+      const url = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repository)}/issues?state=all&per_page=100`;
+      const response = await fetch(url, {cache:'no-store'});
+      if (!response.ok) return;
+      const issues = await response.json();
+      if (!Array.isArray(issues)) return;
+      for (const issue of issues) {
+        if (issue.pull_request || typeof issue.body !== 'string') continue;
+        const match = issue.body.match(/<!-- homebrew-tap-review:([^ ]+) -->/);
+        if (!match || issue.state !== 'open') continue;
+        const entry = entries.find(e => e.repository?.toLowerCase() === match[1]);
+        if (entry && isProblem(entry)) entry.issue_url = issue.html_url;
+      }
+      render();
+    } catch { /* Dashboard remains usable without GitHub Issues API. */ }
+  }
 async function readJson(filename) {
   // Try raw GitHub first, then GitHub's Contents API.
   const urls = [
@@ -495,7 +574,9 @@ async function load() {
       );
     }
 
+    buildSummary();
     render();
+    attachIssues();
 
     // Report partial failures without hiding
     // successfully retrieved records.
