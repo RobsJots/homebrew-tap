@@ -1,6 +1,6 @@
 cask "voxtmini" do
-  version "0.1.2"
-  sha256 "1a6b3177f21dfcceb5a4027937b7feef9624b405091b99513a1e25c4401ace20"
+  version "0.1.3"
+  sha256 "115f19f8c84e4ae0ba50de4ae9f8403e191619aedccee600d07eef2a4bef187c"
 
   url "https://github.com/hehehai/VoxtMini/releases/download/v#{version}/VoxtMini.#{version}.arm64.dmg"
   name "VoxtMini"
