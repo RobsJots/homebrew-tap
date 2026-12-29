@@ -106,8 +106,32 @@ jobs:
             echo 'Nothing to publish'
             exit 0
           fi
+          python3 - <<'PYCODE'
+          import json
+          import subprocess
+          from datetime import datetime
+          from pathlib import Path
+          from zoneinfo import ZoneInfo
+          changed = set(subprocess.check_output(
+              ['git', 'diff', '--name-only', '--', 'Casks'], text=True
+          ).splitlines())
+          path = Path('onboarding-results.json')
+          rows = json.loads(path.read_text())
+          registry = json.loads(Path('casks.json').read_text())
+          now = datetime.now(ZoneInfo('America/New_York')).strftime('%m/%d/%Y %H%M')
+          for config in registry:
+              if 'Casks/' + config['token'] + '.rb' not in changed:
+                  continue
+              for row in rows:
+                  if row.get('repository', '').casefold() == config['repository'].casefold():
+                      if not row.get('created_at') and row.get('status') == 'created':
+                          row['created_at'] = row.get('checked_at', '')
+                      row['updated_at'] = now
+                      break
+          path.write_text(json.dumps(rows, indent=2, ensure_ascii=False) + '\n')
+          PYCODE
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add Casks
+          git add Casks onboarding-results.json
           git commit -m 'Update qualified cask releases'
           git push

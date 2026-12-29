@@ -35,6 +35,7 @@ jobs:
           ASSET_NAME: ${{ inputs.asset_name }}
         run: python3 onboard_cask.py "$REPOSITORY_URL" "$ASSET_NAME"
       - name: Validate result and audit new cask when created
+        id: validation
         shell: bash
         env:
           REPOSITORY_URL: ${{ inputs.repository_url }}
@@ -56,15 +57,41 @@ jobs:
             brew audit --cask "$GITHUB_REPOSITORY_OWNER/tap/$token"
           done < <(git ls-files --others --exclude-standard 'Casks/*.rb')
           echo 'Onboarding validation: PASS'
+      - name: Record audit failure without publishing unqualified cask
+        if: ${{ failure() && steps.validation.outcome == 'failure' }}
+        env:
+          REPOSITORY_URL: ${{ inputs.repository_url }}
+        run: |
+          python3 - <<'PYCODE'
+          import json
+          import urllib.parse
+          from datetime import datetime
+          from pathlib import Path
+          from zoneinfo import ZoneInfo
+          from onboard_cask import normalize
+          repo = normalize(__import__('os').environ['REPOSITORY_URL'])
+          path = Path('onboarding-results.json')
+          rows = json.loads(path.read_text())
+          for row in rows:
+              if row.get('repository', '').casefold() == repo.casefold() and row.get('status') == 'created':
+                  row.update(status='failed', provider=None, cask=None, cask_url=None,
+                             message='Generated cask did not pass workflow validation; see Actions run.',
+                             checked_at=datetime.now(ZoneInfo('America/New_York')).strftime('%m/%d/%Y %H%M'))
+          path.write_text(json.dumps(rows, indent=2, ensure_ascii=False) + '\n')
+          PYCODE
       - name: Publish outcome and qualified cask
         id: publication
-        if: ${{ inputs.publish == true }}
+        if: ${{ always() && inputs.publish == true && (steps.validation.outcome == 'success' || steps.validation.outcome == 'failure') }}
         shell: bash
         run: |
           set -euo pipefail
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add onboarding-results.json casks.json Casks
+          if [ '${{ steps.validation.outcome }}' = 'success' ]; then
+            git add onboarding-results.json casks.json Casks
+          else
+            git add onboarding-results.json
+          fi
           if git diff --cached --quiet; then
             echo 'Nothing to publish'
             exit 0
