@@ -38,5 +38,15 @@
     "message": "New cask generated and awaiting workflow publication.",
     "checked_at": "12/27/2026 1218",
     "timezone": "America/New_York"
+  },
+  {
+    "repository": "Novalist-Project/novalist-official",
+    "status": "manual_review",
+    "provider": null,
+    "cask": null,
+    "cask_url": null,
+    "message": "Manual review required: Asset URL cannot be safely version-interpolated",
+    "checked_at": "12/28/2026 2140",
+    "timezone": "America/New_York"
   }
 ]
