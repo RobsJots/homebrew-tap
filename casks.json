@@ -38,5 +38,18 @@
     "min_bytes": 1000000,
     "max_bytes": 1000000000,
     "archive_type": "dmg"
+  },
+  {
+    "token": "novalist",
+    "repository": "Novalist-Project/novalist-official",
+    "asset_regex": "novalist\\-macos\\-arm64\\.dmg",
+    "app": "Novalist.app",
+    "bundle_id": "com.novalist.app",
+    "architectures": [
+      "arm64"
+    ],
+    "min_bytes": 1000000,
+    "max_bytes": 1000000000,
+    "archive_type": "dmg"
   }
 ]

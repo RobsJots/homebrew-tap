@@ -41,12 +41,12 @@
   },
   {
     "repository": "Novalist-Project/novalist-official",
-    "status": "manual_review",
-    "provider": null,
-    "cask": null,
+    "status": "created",
+    "provider": "personal_tap",
+    "cask": "novalist",
     "cask_url": null,
-    "message": "Manual review required: Selected asset is not an eligible release artifact",
-    "checked_at": "12/28/2026 2300",
+    "message": "New cask generated and awaiting workflow publication.",
+    "checked_at": "12/29/2026 0803",
     "timezone": "America/New_York"
   }
 ]
