@@ -59,16 +59,15 @@ def command(*args):
 
 
 def versioned_url(url, tag, name, version):
-    # Interpolate only if the URL really encodes the release version.
+    # Interpolate the release tag; the filename may be versioned or stable.
     marker = '/releases/download/' + tag + '/'
-    if marker not in url or url.count(marker) != 1 or name.count(version) != 1:
+    if marker not in url or url.count(marker) != 1 or name.count(version) > 1:
         fail('Asset URL cannot be safely version-interpolated')
     tag_template = tag.replace(version, '#{version}', 1)
     if '#{version}' not in tag_template:
         fail('Release tag cannot be safely version-interpolated')
-    filename_template = name.replace(version, '#{version}', 1)
+    filename_template = name.replace(version, '#{version}', 1) if version in name else name
     return url.replace(marker, '/releases/download/' + tag_template + '/', 1).replace('/' + name, '/' + filename_template, 1)
-
 
 def candidates(release):
     result = []
