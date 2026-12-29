@@ -45,8 +45,8 @@
     "provider": null,
     "cask": null,
     "cask_url": null,
-    "message": "Manual review required: Asset URL cannot be safely version-interpolated",
-    "checked_at": "12/28/2026 2140",
+    "message": "Manual review required: Selected asset is not an eligible release artifact",
+    "checked_at": "12/28/2026 2300",
     "timezone": "America/New_York"
   }
 ]
