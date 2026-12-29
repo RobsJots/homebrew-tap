@@ -196,10 +196,19 @@ def report(repo, status, message, provider=None, cask=None, cask_url=None):
     entries = json.loads(path.read_text()) if path.exists() else []
     if not isinstance(entries, list):
         fail('Onboarding results must be a JSON array')
+    previous = next((e for e in entries if e.get('repository', '').lower() == repo.lower()), {})
     entry = {'repository': repo, 'status': status, 'provider': provider,
              'cask': cask, 'cask_url': cask_url, 'message': message,
              'checked_at': datetime.now(ZoneInfo('America/New_York')).strftime('%m/%d/%Y %H%M'),
              'timezone': 'America/New_York'}
+    if previous.get('created_at'):
+        entry['created_at'] = previous['created_at']
+    elif status == 'created':
+        entry['created_at'] = entry['checked_at']
+    elif previous.get('status') == 'created':
+        entry['created_at'] = previous.get('checked_at', '')
+    if previous.get('updated_at'):
+        entry['updated_at'] = previous['updated_at']
     entries = [e for e in entries if e.get('repository', '').lower() != repo.lower()]
     entries.append(entry)
     entries.sort(key=lambda e: e['repository'].lower())

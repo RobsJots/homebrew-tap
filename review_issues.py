@@ -51,16 +51,16 @@ def main(value):
     issues.sort(key=lambda i: i['number'], reverse=True)
     issue = issues[0] if issues else None
     status = result.get('status')
-    if status == 'manual_review':
-        body = (marker + '\n## Manual onboarding review\n\n'
+    if status in ('manual_review', 'failed'):
+        body = (marker + ('\n## Manual onboarding review\n\n' if status == 'manual_review' else '\n## Failed onboarding\n\n')
                 + '**Upstream:** https://github.com/' + repo + '\n\n'
                 + '**Reason:** ' + str(result.get('message') or 'Unspecified') + '\n\n'
-                + '### Adjudication\n'
-                + '1. Inspect upstream release assets and choose a trustworthy macOS application distribution.\n'
+                + ('### Adjudication\n' if status == 'manual_review' else '### Investigation\n')
+                + ('1. Inspect upstream release assets and choose a trustworthy macOS application distribution.\n' if status == 'manual_review' else '1. Inspect the failed GitHub Actions run and its validation logs.\n')
                 + '2. In Actions > Onboard GitHub application > Run workflow, enter the same repository URL.\n'
-                + '3. Enter the **exact asset filename** in `asset_name`, run first with `publish=false`.\n'
+                + ('3. Enter the **exact asset filename** in `asset_name`, run first with `publish=false`.\n' if status == 'manual_review' else '3. Retry with `publish=false` after correcting the underlying failure.\n')
                 + '4. If qualification passes, rerun with `publish=true`. The normal signature, bundle, version, and architecture checks remain mandatory.\n'
-                + '5. If no asset qualifies, leave this issue open for review or close it manually as declined.\n\n'
+                + ('5. If no asset qualifies, leave this issue open for review or close it manually as declined.\n\n' if status == 'manual_review' else '5. Leave unresolved failures open for investigation.\n\n')
                 + '**Last checked:** ' + str(result.get('checked_at')) + ' America/New_York\n')
         if issue and issue['state'] == 'closed':
             print('Previously adjudicated and closed; leaving issue closed')
