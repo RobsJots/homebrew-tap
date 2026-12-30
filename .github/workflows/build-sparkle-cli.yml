@@ -69,10 +69,13 @@ jobs:
           mkdir -p output
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $TAG" "$app/Contents/Info.plist" || \
             /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $TAG" "$app/Contents/Info.plist"
+          /usr/bin/codesign --force --sign - "$app"
+          /usr/bin/codesign --verify --deep --strict --verbose=2 "$app"
           ditto -c -k --keepParent "$app" output/sparkle-cli.zip
           shasum -a 256 output/sparkle-cli.zip | awk '{print $1}' > output/sparkle-cli.zip.sha256
           ditto -x -k output/sparkle-cli.zip "$RUNNER_TEMP/verify"
           test -x "$RUNNER_TEMP/verify/sparkle.app/Contents/MacOS/sparkle"
+          /usr/bin/codesign --verify --deep --strict --verbose=2 "$RUNNER_TEMP/verify/sparkle.app"
       - name: Publish persistent CLI release
         if: steps.version.outputs.build == 'true'
         env:
@@ -83,5 +86,5 @@ jobs:
           set -euo pipefail
           gh release create "sparkle-cli-$TAG" output/sparkle-cli.zip output/sparkle-cli.zip.sha256 \
             --repo "$GITHUB_REPOSITORY" --title "Sparkle CLI $TAG" \
-            --notes "Compiled from sparkle-project/Sparkle tag $TAG on GitHub Actions. Unsigned build." \
+            --notes "Compiled from sparkle-project/Sparkle tag $TAG on GitHub Actions. Ad-hoc signed build." \
             --latest=false
