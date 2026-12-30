@@ -105,6 +105,26 @@ a { color: #2677ce; }
   .token { white-space:normal; }
   .copy { margin:4px 0 0 8px; }
 }
+
+/* Compact, read-only automation health summary. */
+.automation {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:10px;
+  margin:0 0 14px;
+}
+.automation-card {
+  min-width:0;
+  border:1px solid #8885;
+  border-radius:12px;
+  padding:11px 14px;
+  background:#8881;
+}
+.automation-card h2 { font-size:1rem; margin:0 0 5px; }
+.automation-card p { margin:3px 0; overflow-wrap:anywhere; }
+.automation-card .muted { font-size:.88rem; }
+.automation-card a { display:inline-block; margin-top:4px; }
+@media (max-width:600px) { .automation { grid-template-columns:minmax(0,1fr); } }
 </style>
 </head>
 <body>
@@ -117,6 +137,20 @@ a { color: #2677ce; }
   </div>
 </header>
 
+<section class="automation" aria-label="Automation status">
+  <div class="automation-card">
+    <h2>Cask maintenance</h2>
+    <p id="cask-check" aria-live="polite">Checking GitHub…</p>
+    <p id="cask-health" class="muted"></p>
+    <a id="cask-run" hidden rel="noopener noreferrer">View successful run</a>
+  </div>
+  <div class="automation-card">
+    <h2>Sparkle CLI</h2>
+    <p id="sparkle-build" aria-live="polite">Checking GitHub…</p>
+    <p id="sparkle-release" class="muted">Published release: checking…</p>
+    <a id="sparkle-link" hidden rel="noopener noreferrer">View published release</a>
+  </div>
+</section>
 <div class="controls">
   <input
     id="search"
@@ -606,7 +640,110 @@ for (const id of ['search', 'status', 'sort']) {
   );
 }
 
+
+// All information is read-only. A successful check is a completed "maintain"
+// job, not merely a successful publication-test workflow.
+const githubRepoApi = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repository)}`;
+const easternTime = new Intl.DateTimeFormat('en-US', {
+  timeZone:'America/New_York', month:'2-digit', day:'2-digit', year:'numeric',
+  hour:'2-digit', minute:'2-digit', hourCycle:'h23'
+});
+function formatEastern(value) {
+  const date = new Date(value);
+  if (!value || !Number.isFinite(date.getTime())) return 'Unavailable';
+  const parts = Object.fromEntries(easternTime.formatToParts(date).map(p => [p.type,p.value]));
+  return `${parts.month}/${parts.day}/${parts.year} ${parts.hour}${parts.minute} ET`;
+}
+async function githubJson(route) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
+  try {
+    const response = await fetch(githubRepoApi + route, {
+      headers:{Accept:'application/vnd.github+json'},
+      cache:'no-store', signal:controller.signal
+    });
+    if (!response.ok) throw Error(`GitHub API HTTP ${response.status}`);
+    return await response.json();
+  } finally { clearTimeout(timer); }
+}
+function setLink(id, url) {
+  const a = $(id);
+  if (typeof url === 'string' && url.startsWith(`https://github.com/${owner}/${repository}/`)) {
+    a.href = url;
+    a.hidden = false;
+  }
+}
+async function loadCaskCheck() {
+  try {
+    const result = await githubJson('/actions/workflows/maintain-casks.yml/runs?status=success&per_page=20');
+    if (!Array.isArray(result.workflow_runs)) throw Error('Unexpected workflow response');
+    let last = null;
+    for (const run of result.workflow_runs) {
+      if (run.conclusion !== 'success' || !Number.isSafeInteger(run.id)) continue;
+      // A publication-test run can succeed without checking normal maintenance.
+      // Confirm the actual maintenance job ran successfully.
+      const detail = await githubJson(`/actions/runs/${run.id}/jobs?per_page=100`);
+      const job = Array.isArray(detail.jobs) && detail.jobs.find(j =>
+        (j.name === 'maintain' || j.name.endsWith(' / maintain')) && j.conclusion === 'success');
+      if (job) { last = {run,job}; break; }
+    }
+    if (!last) {
+      $('cask-check').textContent = 'Last successful check: Not found';
+      $('cask-health').textContent = 'No confirmed maintenance job in recent successful runs.';
+      return;
+    }
+    const completed = last.job.completed_at;
+    $('cask-check').textContent = 'Last successful check: ' + formatEastern(completed);
+    const age = Date.now() - Date.parse(completed);
+    $('cask-health').textContent = Number.isFinite(age) && age > 36 * 60 * 60 * 1000
+      ? 'Overdue for a daily check; GitHub schedules can be delayed or skipped.'
+      : 'Completed successfully (including when no updates were needed).';
+    setLink('cask-run', last.run.html_url);
+  } catch {
+    $('cask-check').textContent = 'Last successful check: Unavailable';
+    $('cask-health').textContent = 'Could not verify GitHub Actions history.';
+  }
+}
+async function loadSparkleStatus() {
+  const [runs, releases] = await Promise.allSettled([
+    githubJson('/actions/workflows/build-sparkle-cli.yml/runs?status=success&per_page=10'),
+    githubJson('/releases?per_page=100')
+  ]);
+  if (runs.status === 'fulfilled' && Array.isArray(runs.value.workflow_runs)) {
+    const latest = runs.value.workflow_runs.find(r => r.conclusion === 'success');
+    $('sparkle-build').textContent = latest
+      ? 'Last successful build: ' + formatEastern(latest.updated_at)
+      : 'Last successful build: Not found';
+  } else {
+    $('sparkle-build').textContent = 'Last successful build: Unavailable';
+  }
+  if (releases.status === 'fulfilled' && Array.isArray(releases.value)) {
+    const found = releases.value.filter(r =>
+      !r.draft && !r.prerelease && /^sparkle-cli-\d+(?:\.\d+)+$/.test(r.tag_name || '') &&
+      Array.isArray(r.assets) &&
+      ['sparkle-cli.zip','sparkle-cli.zip.sha256'].every(n => r.assets.some(a => a.name === n))
+    ).sort((a,b) => Date.parse(b.published_at || 0) - Date.parse(a.published_at || 0))[0];
+    $('sparkle-release').textContent = found
+      ? `Published: ${found.tag_name.slice('sparkle-cli-'.length)} · ${formatEastern(found.published_at)}`
+      : 'Published release: Not found';
+    if (found) setLink('sparkle-link', found.html_url);
+  } else {
+    $('sparkle-release').textContent = 'Published release: Unavailable';
+  }
+}
+function loadAutomation() {
+  if (!owner || !repository) {
+    $('cask-check').textContent = 'Last successful check: Unavailable';
+    $('sparkle-build').textContent = 'Last successful build: Unavailable';
+    $('sparkle-release').textContent = 'Published release: Unavailable';
+    return;
+  }
+  loadCaskCheck();
+  loadSparkleStatus();
+}
+
 load();
+loadAutomation();
 </script>
 
 </body>
