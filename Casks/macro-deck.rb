@@ -1,6 +1,6 @@
 cask "macro-deck" do
-  version "3.1.2"
-  sha256 "9441ae5f584e2ae47f3e79578211f6fc5dbb0348746824fb31b94996c7096cce"
+  version "3.1.3"
+  sha256 "79768887a4b8ae1773e8ee4e390574a0c630c1ffbd34f9be1649fb039fb2834a"
 
   url "https://github.com/Macro-Deck-App/Macro-Deck/releases/download/v#{version}/Macro.Deck_#{version}_aarch64.dmg"
   name "Macro Deck"

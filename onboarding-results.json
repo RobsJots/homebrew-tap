@@ -17,7 +17,12 @@
     "cask_url": null,
     "message": "New cask generated and awaiting workflow publication.",
     "checked_at": "12/26/2026 1539",
-    "timezone": "America/New_York"
+    "timezone": "America/New_York",
+    "maintenance": {
+      "status": "current",
+      "message": "",
+      "last_checked_at": "12/30/2026 1242"
+    }
   },
   {
     "repository": "hehehai/VoxtMini",
@@ -27,7 +32,12 @@
     "cask_url": null,
     "message": "New cask generated and awaiting workflow publication.",
     "checked_at": "12/26/2026 1327",
-    "timezone": "America/New_York"
+    "timezone": "America/New_York",
+    "maintenance": {
+      "status": "current",
+      "message": "",
+      "last_checked_at": "12/30/2026 1242"
+    }
   },
   {
     "repository": "Macro-Deck-App/Macro-Deck",
@@ -37,7 +47,15 @@
     "cask_url": null,
     "message": "New cask generated and awaiting workflow publication.",
     "checked_at": "12/27/2026 1218",
-    "timezone": "America/New_York"
+    "timezone": "America/New_York",
+    "maintenance": {
+      "status": "updated",
+      "message": "",
+      "last_checked_at": "12/30/2026 1242",
+      "last_updated_at": "12/30/2026 1242"
+    },
+    "created_at": "12/27/2026 1218",
+    "updated_at": "12/30/2026 1242"
   },
   {
     "repository": "Novalist-Project/novalist-official",
@@ -47,6 +65,11 @@
     "cask_url": null,
     "message": "New cask generated and awaiting workflow publication.",
     "checked_at": "12/29/2026 0803",
-    "timezone": "America/New_York"
+    "timezone": "America/New_York",
+    "maintenance": {
+      "status": "current",
+      "message": "",
+      "last_checked_at": "12/30/2026 1242"
+    }
   }
 ]
