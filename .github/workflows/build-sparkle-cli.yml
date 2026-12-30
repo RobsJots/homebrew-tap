@@ -69,7 +69,12 @@ jobs:
           mkdir -p output
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $TAG" "$app/Contents/Info.plist" || \
             /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $TAG" "$app/Contents/Info.plist"
-          # Sign embedded code from the inside out before signing the app bundle.
+          # Sign standalone Sparkle helper before its enclosing framework.
+          autoupdate="$app/Contents/Frameworks/Sparkle.framework/Versions/Current/Autoupdate"
+          if test -f "$autoupdate"; then
+            /usr/bin/codesign --force --sign - "$autoupdate"
+          fi
+          # Sign nested bundles and libraries from the inside out.
           if test -d "$app/Contents/Frameworks"; then
             find "$app/Contents/Frameworks" -depth \
               \( -type d \( -name '*.framework' -o -name '*.app' -o -name '*.xpc' -o -name '*.appex' \) \
