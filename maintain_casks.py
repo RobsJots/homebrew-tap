@@ -4,6 +4,8 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from datetime import datetime
+from zoneinfo import ZoneInfo
 import plistlib
 import re
 import subprocess
@@ -53,7 +55,7 @@ def update(config):
         fail(token + ': release version regressed')
     if version == old:
         print(token + ': unchanged at ' + old)
-        return
+        return 'current'
 
     pattern = config['asset_regex'].replace('{version}', re.escape(version))
     assets = [a for a in release['assets'] if re.fullmatch(pattern, a['name'])]
@@ -98,11 +100,51 @@ def update(config):
     updated = updated.replace(url_match.group(0), '  url "' + versioned_url + '"', 1)
     path.write_text(updated)
     print(token + ': qualified ' + old + ' -> ' + version)
+    return 'pending'
+
+
+def eastern_now():
+    return datetime.now(ZoneInfo('America/New_York')).strftime('%m/%d/%Y %H%M')
+
+
+def record(rows, config, status, message='', when=None):
+    """Maintain separate operational health without rewriting onboarding status."""
+    repo = config['repository']
+    entry = next((r for r in rows if r.get('repository', '').casefold() == repo.casefold()), None)
+    if entry is None:
+        entry = {'repository': repo, 'status': 'already_managed',
+                 'provider': 'personal_tap', 'cask': config['token'],
+                 'cask_url': None, 'message': 'Managed by this tap (registry entry).',
+                 'checked_at': '', 'timezone': 'America/New_York'}
+        rows.append(entry)
+    previous = entry.get('maintenance')
+    health = dict(previous) if isinstance(previous, dict) else {}
+    health['status'] = status
+    health['message'] = message
+    if status == 'failed':
+        health['last_failure_at'] = when or eastern_now()
+    elif status == 'current':
+        health['last_checked_at'] = when or eastern_now()
+    # 'pending' is qualified but not audited/published; never call it updated yet.
+    entry['maintenance'] = health
 
 
 def main():
-    for config in json.loads((ROOT / 'casks.json').read_text()):
-        update(config)
+    configs = json.loads((ROOT / 'casks.json').read_text())
+    path = ROOT / 'onboarding-results.json'
+    rows = json.loads(path.read_text()) if path.exists() else []
+    if not isinstance(configs, list) or not isinstance(rows, list):
+        fail('Registry and onboarding results must be JSON arrays')
+    for config in configs:
+        try:
+            status = update(config)
+            record(rows, config, status, '' if status == 'current' else 'Qualified; awaiting audit and publication.')
+        except Exception as error:
+            # Preserve unrelated casks and continue processing all registered apps.
+            record(rows, config, 'failed', str(error))
+            print(config.get('token', '?') + ': ' + str(error), file=sys.stderr)
+    rows.sort(key=lambda r: r.get('repository', '').casefold())
+    path.write_text(json.dumps(rows, indent=2, ensure_ascii=False) + '\n')
 
 
 if __name__ == '__main__':

@@ -209,6 +209,8 @@ def report(repo, status, message, provider=None, cask=None, cask_url=None):
         entry['created_at'] = previous.get('checked_at', '')
     if previous.get('updated_at'):
         entry['updated_at'] = previous['updated_at']
+    if isinstance(previous.get('maintenance'), dict):
+        entry['maintenance'] = previous['maintenance']
     entries = [e for e in entries if e.get('repository', '').lower() != repo.lower()]
     entries.append(entry)
     entries.sort(key=lambda e: e['repository'].lower())
