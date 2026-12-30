@@ -69,6 +69,13 @@ jobs:
           mkdir -p output
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $TAG" "$app/Contents/Info.plist" || \
             /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $TAG" "$app/Contents/Info.plist"
+          # Sign embedded code from the inside out before signing the app bundle.
+          if test -d "$app/Contents/Frameworks"; then
+            find "$app/Contents/Frameworks" -depth \
+              \( -type d \( -name '*.framework' -o -name '*.app' -o -name '*.xpc' -o -name '*.appex' \) \
+              -o -type f \( -name '*.dylib' -o -name '*.so' \) \) \
+              -exec /usr/bin/codesign --force --sign - {} \;
+          fi
           /usr/bin/codesign --force --sign - "$app"
           /usr/bin/codesign --verify --deep --strict --verbose=2 "$app"
           ditto -c -k --keepParent "$app" output/sparkle-cli.zip
