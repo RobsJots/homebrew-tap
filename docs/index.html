@@ -37,8 +37,8 @@ input, select, button {
 }
 input { flex: 1 1 260px; }
 .summary { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
-.summary button { cursor:pointer; background:#8881; }
-.summary button[aria-pressed="true"] { border-color:currentColor; background:#3279dc29; }
+  .maintenance-checked { display:block; margin-top:4px; opacity:.72; font-size:.8rem; }
+  .summary-count { border:1px solid #8885; background:#8881; border-radius:9px; padding:8px 12px; }
 .detail { margin-top:7px; }
 .detail summary { cursor:pointer; font-weight:600; }
 .detail p { margin:6px 0; overflow-wrap:anywhere; }
@@ -158,10 +158,14 @@ a { color: #2677ce; }
     placeholder="Search repository, cask, token or message"
     aria-label="Search results"
   >
-  <select id="status" aria-label="Filter status">
-    <option value="">All outcomes</option>
+  <select id="status" aria-label="View applications">
+    <option value="my">My Tap</option>
+    <option value="official">Official</option>
+    <option value="removed">Removed</option>
+    <option value="all">All</option>
   </select>
   <select id="sort" aria-label="Sort results">
+    <option value="attention">Attention first</option>
     <option value="checked_at">Newest first</option>
     <option value="oldest">Oldest first</option>
     <option value="repository_desc">Repository Z–A</option>
@@ -180,6 +184,7 @@ a { color: #2677ce; }
         <th>Repository</th>
         <th>Created/Updated (ET)</th>
         <th>Status</th>
+        <th>Maintenance</th>
         <th>Homebrew cask</th>
         <th>Removal token</th>
         <th>Review</th>
@@ -205,16 +210,35 @@ const apiBase =
   `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repository)}/contents/`;
 
 let entries = [];
-let summaryFilter = '';
+let managedRepositories = new Set();
 const labels = {created:'Created', already_available:'Official cask available',
   already_managed:'Managed', manual_review:'Needs review', failed:'Failed',
   unsupported:'Unsupported', removed:'Removed'};
 const statusLabel = s => labels[s] || String(s || 'Unknown').replaceAll('_',' ');
 const isProblem = e => ['manual_review','failed','unsupported'].includes(e.status);
 const displayTime = e => e.updated_at || e.created_at || e.checked_at || '—';
+const maintenanceLabel = e => {
+  if (!e.managed) return '—';
+  const state = e.maintenance?.status;
+  return ({current:'Current', updated:'Updated', failed:'Failed', pending:'Pending audit'})[state] || 'Not yet checked';
+};
+const needsAttention = e => ['failed','pending'].includes(e.maintenance?.status) ||
+  (!e.managed && ['manual_review','failed','unsupported'].includes(e.status));
+const isMyTap = e => e.managed ||
+  (!e.managed && ['manual_review','failed','unsupported'].includes(e.status));
+const activityTime = e => {
+  const m = e.maintenance || {};
+  return [m.last_failure_at, m.last_checked_at, m.last_updated_at, e.checked_at,
+    e.created_at, e.updated_at].filter(Boolean).sort((a,b) =>
+    dateStringKey(b).localeCompare(dateStringKey(a)))[0] || '';
+};
+function dateStringKey(text) {
+  const m = String(text || '').match(/^(\d\d)\/(\d\d)\/(\d{4}) (\d{4})$/);
+  return m ? `${m[3]}${m[1]}${m[2]}${m[4]}` : '';
+}
 function addLabels(tr) {
   [...tr.cells].forEach((td,i) => td.dataset.label =
-    ['Repository','Created/Updated','Status','Homebrew cask','Removal token','Review'][i]);
+    ['Repository','Created/Updated','Status','Maintenance','Homebrew cask','Removal token','Review'][i]);
 }
 
 function cell(row, text) {
@@ -314,19 +338,21 @@ function addTokenCell(row, entry) {
 
   function render() {
     const term = $('search').value.toLowerCase().trim();
-    const status = $('status').value;
+    const view = $('status').value;
     const sort = $('sort').value;
     const filtered = entries.filter(e =>
-      (!status || e.status === status) &&
-      (!summaryFilter || (summaryFilter === 'managed'
-        ? e.provider === 'personal_tap' && e.status !== 'removed'
-        : summaryFilter === 'official' ? e.status === 'already_available'
-        : summaryFilter === 'review' ? e.status === 'manual_review'
-        : e.status === 'failed')) &&
-      [e.repository, e.status, e.cask, e.message].some(v =>
-        String(v || '').toLowerCase().includes(term))
+      (view === 'all' || (view === 'my' && isMyTap(e)) ||
+       (view === 'official' && !e.managed && e.status === 'already_available') ||
+       (view === 'removed' && !e.managed && e.status === 'removed')) &&
+      [e.repository, e.status, e.cask, e.message, e.maintenance?.message,
+       maintenanceLabel(e)].some(v => String(v || '').toLowerCase().includes(term))
     );
     filtered.sort((a,b) => {
+      if (sort === 'attention') {
+        const priority = Number(needsAttention(b)) - Number(needsAttention(a));
+        if (priority) return priority;
+        return dateStringKey(activityTime(b)).localeCompare(dateStringKey(activityTime(a)));
+      }
       if (sort === 'checked_at' || sort === 'oldest') {
         const cmp = dateKey(a).localeCompare(dateKey(b));
         return sort === 'oldest' ? cmp : -cmp;
@@ -346,25 +372,47 @@ function addTokenCell(row, entry) {
         (e.created_at || e.status === 'created') ? 'Created' : 'Last onboarding check';
       const badgeTd = document.createElement('td');
       const badge = document.createElement('span');
-      badge.className = 'badge ' + String(e.status || '').replace(/[^a-z_]/g, '');
-      badge.textContent = statusLabel(e.status);
+      badge.className = 'badge ' + (e.managed ? 'already_managed' :
+        String(e.status || '').replace(/[^a-z_]/g, ''));
+      badge.textContent = e.managed ? 'Managed' : statusLabel(e.status);
       badgeTd.append(badge);
       tr.append(badgeTd);
+      const healthTd = document.createElement('td');
+      const health = document.createElement('span');
+      health.className = 'badge ' + (e.maintenance?.status === 'failed' ? 'failed' :
+        e.maintenance?.status === 'current' || e.maintenance?.status === 'updated'
+          ? 'created' : '');
+      health.textContent = maintenanceLabel(e);
+      healthTd.append(health);
+      const lastCheck = e.maintenance?.last_checked_at;
+      if (lastCheck) {
+        health.title = 'Last successful check: ' + lastCheck + ' ET';
+        const checked = document.createElement('small');
+        checked.className = 'maintenance-checked';
+        checked.textContent = 'Checked ' + lastCheck + ' ET';
+        healthTd.append(checked);
+      }
+      tr.append(healthTd);
       linkCell(tr, e.cask || '—', e.cask_url);
       addTokenCell(tr, e);
       const review = document.createElement('td');
-      if (isProblem(e) && e.message) {
+      const failures = [];
+      if (isProblem(e) && e.message && !e.managed) failures.push(e.message);
+      if (e.maintenance?.status === 'failed' && e.maintenance.message)
+        failures.push(e.maintenance.message);
+      if (failures.length) {
         const details = document.createElement('details');
         details.className = 'detail';
         const summary = document.createElement('summary');
         summary.textContent = 'Inspect failure';
-        const reason = document.createElement('p');
-        reason.textContent = e.message;
-        details.append(summary, reason);
+        for (const message of failures) {
+          const reason = document.createElement('p');
+          reason.textContent = message;
+          details.append(reason);
+        }
+        details.prepend(summary);
         review.append(details);
-      } else {
-        review.textContent = '—';
-      }
+      } else review.textContent = '—';
       if (e.issue_url && /^https:\/\/github\.com\//.test(e.issue_url)) {
         const a = document.createElement('a');
         a.href = e.issue_url;
@@ -380,22 +428,17 @@ function addTokenCell(row, entry) {
   }
   function buildSummary() {
     const counts = [
-      ['managed','Managed',entries.filter(e => e.provider === 'personal_tap' && e.status !== 'removed').length],
-      ['official','Official',entries.filter(e => e.status === 'already_available').length],
-      ['review','Needs review',entries.filter(e => e.status === 'manual_review').length],
-      ['failed','Failed',entries.filter(e => e.status === 'failed').length]
+      ['Managed', entries.filter(e => e.managed).length],
+      ['Needs attention', entries.filter(e => isMyTap(e) && needsAttention(e)).length],
+      ['Official', entries.filter(e => !e.managed && e.status === 'already_available').length],
+      ['Removed', entries.filter(e => !e.managed && e.status === 'removed').length]
     ];
     $('summary').replaceChildren();
-    for (const [key,label,count] of counts) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.textContent = `${label}: ${count}`;
-      button.setAttribute('aria-pressed', String(summaryFilter === key));
-      button.addEventListener('click', () => {
-        summaryFilter = summaryFilter === key ? '' : key;
-        buildSummary(); render();
-      });
-      $('summary').append(button);
+    for (const [label,count] of counts) {
+      const item = document.createElement('span');
+      item.className = 'summary-count';
+      item.textContent = `${label}: ${count}`;
+      $('summary').append(item);
     }
   }
   async function attachIssues() {
@@ -530,6 +573,9 @@ async function load() {
       managed.status === 'fulfilled'
         ? managed.value
         : [];
+    if (managed.status === 'rejected') {
+        $('status').value = 'all';
+      }
 
     const byRepo = new Map();
 
@@ -573,40 +619,23 @@ async function load() {
           provider: 'personal_tap',
           cask: item.token,
           checked_at: existing?.checked_at || '',
+          created_at: existing?.created_at || '',
+          updated_at: existing?.updated_at || '',
+          maintenance: existing?.maintenance,
           message: 'Managed by this tap (registry entry).'
         });
 
-      } else if (
-        existing.provider === 'personal_tap'
-      ) {
-        byRepo.set(key, {
-          ...existing,
-          cask: item.token
-        });
+      } else {
+        byRepo.set(key, {...existing, provider: 'personal_tap', cask: item.token});
       }
     }
 
-    entries = [...byRepo.values()];
-
-    // Rebuild status filters.
-    $('status').replaceChildren(
-      new Option('All outcomes', '')
-    );
-
-    const statuses = [
-      ...new Set(
-        entries.map(e => e.status).filter(Boolean)
-      )
-    ].sort();
-
-    for (const status of statuses) {
-      $('status').append(
-        new Option(
-          status.replaceAll('_', ' '),
-          status
-        )
-      );
-    }
+    managedRepositories = new Set(registry.filter(item =>
+      item && typeof item.repository === 'string' && typeof item.token === 'string'
+    ).map(item => item.repository.toLowerCase()));
+    entries = [...byRepo.values()].map(item => ({
+      ...item, managed: managedRepositories.has(item.repository.toLowerCase())
+    }));
 
     buildSummary();
     render();
