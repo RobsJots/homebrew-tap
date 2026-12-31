@@ -1,0 +1,92 @@
+name: Monitor upstream cask releases
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 * * * *'
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: monitor-cask-releases
+  cancel-in-progress: false
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out registry
+        uses: actions/checkout@v7
+      - name: Detect recent stable releases and request maintenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYCODE'
+          import json
+          import os
+          import re
+          import subprocess
+          from datetime import datetime, timedelta, timezone
+          from pathlib import Path
+
+          registry = json.loads(Path('casks.json').read_text())
+          repositories = sorted({row['repository'] for row in registry})
+          now = datetime.now(timezone.utc)
+          cutoff = now - timedelta(hours=6)
+          recent = []
+          checked = 0
+          unavailable = []
+
+          for repository in repositories:
+              if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repository):
+                  raise ValueError('Invalid repository in registry: ' + repository)
+              result = subprocess.run(
+                  ['gh', 'api', f'repos/{repository}/releases/latest'],
+                  capture_output=True, text=True,
+              )
+              if result.returncode != 0:
+                  # A repository without a stable release can return HTTP 404.
+                  if 'HTTP 404' in result.stderr:
+                      unavailable.append(repository)
+                      continue
+                  raise RuntimeError(f'GitHub API failed for {repository}: {result.stderr.strip()}')
+              release = json.loads(result.stdout)
+              checked += 1
+              published = release.get('published_at')
+              if not published:
+                  unavailable.append(repository)
+                  continue
+              timestamp = datetime.fromisoformat(published.replace('Z', '+00:00'))
+              if cutoff <= timestamp <= now:
+                  recent.append((repository, release.get('tag_name', ''), published))
+
+          print(f'Checked {checked} stable releases across {len(repositories)} registered repositories.')
+          for repository in unavailable:
+              print(f'No latest stable release available: {repository}')
+          for repository, tag, published in recent:
+              print(f'Recent release: {repository} {tag} ({published})')
+
+          summary = [
+              '## Upstream release monitor',
+              '',
+              f'- Registered repositories: **{len(repositories)}**',
+              f'- Latest stable releases retrieved: **{checked}**',
+              f'- Releases within six hours: **{len(recent)}**',
+          ]
+          if recent:
+              # One dispatch regardless of how many repositories qualify.
+              subprocess.run(
+                  ['gh', 'workflow', 'run', 'maintain-casks.yml', '--ref', 'main'],
+                  check=True,
+              )
+              summary.append('- Maintenance workflow: **Dispatched**')
+          else:
+              summary.append('- Maintenance workflow: **Not needed**')
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as output:
+              output.write('\n'.join(summary) + '\n')
+          PYCODE
