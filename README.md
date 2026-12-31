@@ -39,11 +39,40 @@ The longer-term idea is that someone running their own copy could have the same 
 
 ## Try the tap as a proof of concept
 
-If you're curious whether Homebrew can handle an app from a personal tap, try one of the casks listed on [my dashboard](https://robsjots.github.io/homebrew-tap/). Pick its cask name and use:
+If you're curious whether Homebrew can handle an app from a personal tap, try one of the casks listed on [my dashboard](https://robsjots.github.io/homebrew-tap/).
+
+Add my tap and inspect your chosen cask:
 
 ```sh
 brew tap robsjots/tap
 brew info --cask robsjots/tap/CASK_NAME
+```
+
+### Install your chosen cask
+
+**Note:** Homebrew 6 requires trust for third-party casks. Installing one by its fully qualified name automatically grants that trust, but you can also explicitly trust an individual cask or the entire tap.
+
+**Install directly, trusting only the selected cask:**
+
+```sh
+brew install --cask robsjots/tap/CASK_NAME
+```
+
+**Or**
+
+Explicitly trust an individual cask or the entire tap:
+
+```sh
+# Trust one cask
+brew trust --cask robsjots/tap/CASK_NAME
+
+# Or trust the entire tap
+brew trust robsjots/tap
+```
+
+Then install:
+
+```sh
 brew install --cask robsjots/tap/CASK_NAME
 ```
 
