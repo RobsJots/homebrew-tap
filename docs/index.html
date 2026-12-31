@@ -838,21 +838,18 @@ function loadAutomation() {
   loadSparkleStatus();
 }
 
-// Refresh data in place. Preserve the user's current search, filter, and sort.
+// Reload the complete dashboard, including newly deployed HTML, CSS and JavaScript.
+// A changing query parameter requests a fresh document without adding history entries.
 let refreshInProgress = false;
-async function refreshDashboard() {
+function refreshDashboard() {
   if (refreshInProgress) return;
   refreshInProgress = true;
   const indicator = $('pull-refresh');
   indicator.textContent = 'Refreshing…';
   indicator.classList.add('visible');
-  try {
-    await Promise.allSettled([load(), loadCaskCheck(), loadSparkleStatus()]);
-  } finally {
-    refreshInProgress = false;
-    indicator.textContent = '';
-    indicator.classList.remove('visible');
-  }
+  const url = new URL(window.location.href);
+  url.searchParams.set('_refresh', String(Date.now()));
+  window.location.replace(url.href);
 }
 
 // Safari can restore an already-open web app without loading a new document.
