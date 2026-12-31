@@ -73,7 +73,21 @@ th {
   background: #8881;
 }
 tr:last-child td { border-bottom: 0; }
-a { color: #2677ce; }
+a { color: #1264b0; }
+@media (prefers-color-scheme: dark) {
+  a { color:#72b8ff; }
+  .badge.already_managed, .badge.already_available { background:#3567a066; }
+  .badge.created { background:#176e4666; }
+  .badge.failed { background:#a42c3466; }
+  .badge.manual_review, .badge.unsupported, .badge.removed { background:#a6792066; }
+  .recent-update { background:#8b5b1c88; border-color:#f1b84f; }
+  tr.recently-updated { box-shadow:inset 4px 0 #f1b84f; }
+  .summary-count[aria-pressed="true"] { border-color:#72b8ff; box-shadow:inset 0 0 0 1px #72b8ff; }
+  .summary-count:focus-visible { outline-color:#72b8ff; }
+}
+#pull-refresh { display:none; text-align:center; padding:6px 0; font-size:.85rem; opacity:.8; }
+#pull-refresh.visible { display:block; }
+@media (pointer:coarse) { #pull-refresh { touch-action:pan-y; } }
 .badge {
   display: inline-block;
   border-radius: 6px;
@@ -145,6 +159,7 @@ a { color: #2677ce; }
     Times shown in US Eastern, 24-hour format
   </div>
 </header>
+<div id="pull-refresh" role="status" aria-live="polite"></div>
 
 <section class="automation" aria-label="Automation status">
   <div class="automation-card">
@@ -824,6 +839,76 @@ function loadAutomation() {
   loadCaskCheck();
   loadSparkleStatus();
 }
+
+// Refresh data in place. Preserve the user's current search, filter, and sort.
+let refreshInProgress = false;
+async function refreshDashboard() {
+  if (refreshInProgress) return;
+  refreshInProgress = true;
+  const indicator = $('pull-refresh');
+  indicator.textContent = 'Refreshing…';
+  indicator.classList.add('visible');
+  try {
+    await Promise.allSettled([load(), loadCaskCheck(), loadSparkleStatus()]);
+  } finally {
+    refreshInProgress = false;
+    indicator.textContent = '';
+    indicator.classList.remove('visible');
+  }
+}
+
+// Safari can restore an already-open web app without loading a new document.
+let wasHidden = document.visibilityState === 'hidden';
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') wasHidden = true;
+  else if (wasHidden) {
+    wasHidden = false;
+    refreshDashboard();
+  }
+});
+window.addEventListener('pageshow', event => {
+  if (event.persisted) refreshDashboard();
+});
+
+// Touch-only pull to refresh, activated only when the page is at the top.
+let pullStart = null;
+let pullDistance = 0;
+document.addEventListener('touchstart', event => {
+  pullStart = null;
+  pullDistance = 0;
+  if (event.touches.length !== 1 || window.scrollY > 1 || refreshInProgress) return;
+  const touch = event.touches[0];
+  pullStart = {x:touch.clientX, y:touch.clientY};
+}, {passive:true});
+document.addEventListener('touchmove', event => {
+  if (!pullStart || event.touches.length !== 1) return;
+  const touch = event.touches[0];
+  const dy = touch.clientY - pullStart.y;
+  const dx = Math.abs(touch.clientX - pullStart.x);
+  if (window.scrollY > 1 || dy < 0 || dx > dy) {
+    pullStart = null;
+    return;
+  }
+  if (dy > 15 && event.cancelable) event.preventDefault();
+  pullDistance = Math.min(120, dy);
+  if (pullDistance > 15) {
+    const indicator = $('pull-refresh');
+    indicator.classList.add('visible');
+    indicator.textContent = pullDistance >= 80 ? 'Release to refresh' : 'Pull to refresh';
+  }
+}, {passive:false});
+function finishPull() {
+  const trigger = pullStart && pullDistance >= 80;
+  pullStart = null;
+  pullDistance = 0;
+  if (trigger) refreshDashboard();
+  else if (!refreshInProgress) {
+    $('pull-refresh').classList.remove('visible');
+    $('pull-refresh').textContent = '';
+  }
+}
+document.addEventListener('touchend', finishPull, {passive:true});
+document.addEventListener('touchcancel', finishPull, {passive:true});
 
 load();
 loadAutomation();
