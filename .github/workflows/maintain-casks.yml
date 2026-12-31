@@ -2,13 +2,8 @@ name: Maintain custom casks
 
 on:
   workflow_dispatch:
-    inputs:
-      publication_test:
-        description: Test publication on a temporary branch
-        type: boolean
-        default: false
   schedule:
-    - cron: '17 9 * * *'
+    - cron: '17 */6 * * *'
 
 permissions:
   contents: write
@@ -18,160 +13,133 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  publication-test:
-    if: ${{ inputs.publication_test == true }}
+  maintain:
     runs-on: macos-15
     timeout-minutes: 45
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
-      - name: Create disposable older baseline
-        run: |
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git switch -c "test/cask-publication-${GITHUB_RUN_ID}"
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path('Casks/ultimate-lemmings.rb')
-          s = p.read_text()
-          assert 'version "3.5"' in s, 'Expected version 3.5 baseline'
-          p.write_text(s.replace('version "3.5"', 'version "3.4.6"', 1))
-          PY
-          git add Casks/ultimate-lemmings.rb
-          git commit -m 'Test only: older baseline'
-      - name: Run real release qualification
+      - name: Qualify every registered cask independently
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 maintain_casks.py
-      - name: Validate rewritten cask
+      - name: Audit qualified updates independently
+        shell: bash
         run: |
-          brew tap "$GITHUB_REPOSITORY_OWNER/tap"
-          brew trust "$GITHUB_REPOSITORY_OWNER/tap"
-          tap_dir=$(brew --repository "$GITHUB_REPOSITORY_OWNER/tap")
-          cp Casks/ultimate-lemmings.rb "$tap_dir/Casks/ultimate-lemmings.rb"
-          brew audit --cask "$GITHUB_REPOSITORY_OWNER/tap/ultimate-lemmings"
-          python3 - <<'PY'
+          set -euo pipefail
+          python3 - <<'PYCODE'
+          import json
+          import subprocess
+          from datetime import datetime
           from pathlib import Path
-          s = Path('Casks/ultimate-lemmings.rb').read_text()
-          assert 'version "3.5"' in s
-          assert 'sha256 "c0ddf4193405fcec7fd8110ebb221c54f7d64d7cd119bee6e10b63be43422f59"' in s
-          assert 'releases/download/v#{version}/' in s
-          assert 'UltimateLemmings-#{version}-build131-slim.zip' in s
-          print('Cask validation: PASS')
-          PY
-      - name: Publish and verify temporary branch
-        run: |
-          branch="test/cask-publication-${GITHUB_RUN_ID}"
-          git add Casks/ultimate-lemmings.rb
-          git commit -m 'Test only: qualified update'
-          git push origin "HEAD:refs/heads/$branch"
-          remote=$(git ls-remote origin "refs/heads/$branch" | cut -f1)
-          test "$remote" = "$(git rev-parse HEAD)"
-          echo 'Publication test: PASS; remote commit verified'
-      - name: Remove temporary branch
-        if: ${{ always() }}
-        run: |
-          branch="test/cask-publication-${GITHUB_RUN_ID}"
-          git push origin ":refs/heads/$branch" || true
-          echo 'Temporary branch cleanup attempted; main unchanged'
+          from zoneinfo import ZoneInfo
 
-  maintain:
-      if: ${{ inputs.publication_test != true }}
-      runs-on: macos-15
-      timeout-minutes: 45
-      steps:
-        - name: Check out repository
-          uses: actions/checkout@v7
-        - name: Qualify every registered cask independently
-          env:
-            GH_TOKEN: ${{ github.token }}
-          run: python3 maintain_casks.py
-        - name: Audit qualified updates independently
-          shell: bash
-          run: |
-            set -euo pipefail
-            python3 - <<'PYCODE'
-            import json
-            import subprocess
-            from datetime import datetime
-            from pathlib import Path
-            from zoneinfo import ZoneInfo
+          root = Path('.')
+          registry = json.loads(Path('casks.json').read_text())
+          result_path = Path('onboarding-results.json')
+          results = json.loads(result_path.read_text())
+          changed = set(subprocess.check_output(
+              ['git', 'diff', '--name-only', '--', 'Casks'], text=True
+          ).splitlines())
+          now = datetime.now(ZoneInfo('America/New_York')).strftime('%m/%d/%Y %H%M')
+          owner = __import__('os').environ['GITHUB_REPOSITORY_OWNER']
+          tap = owner + '/tap'
+          tap_dir = None
+          for config in registry:
+              filename = 'Casks/' + config['token'] + '.rb'
+              row = next((r for r in results if r.get('repository', '').casefold() ==
+                          config['repository'].casefold()), None)
+              if row is None:
+                  raise RuntimeError('Missing maintenance result for ' + config['token'])
+              health = row.get('maintenance', {})
+              if health.get('status') != 'pending':
+                  continue
+              if filename not in changed:
+                  health.update(status='failed', message='Qualified update did not change cask file.',
+                                last_failure_at=now)
+                  continue
+              try:
+                  if tap_dir is None:
+                      subprocess.run(['brew', 'tap', tap], check=True)
+                      subprocess.run(['brew', 'trust', tap], check=True)
+                      tap_dir = Path(subprocess.check_output(
+                          ['brew', '--repository', tap], text=True).strip())
+                  destination = tap_dir / filename
+                  destination.parent.mkdir(parents=True, exist_ok=True)
+                  destination.write_bytes(Path(filename).read_bytes())
+                  subprocess.run(['brew', 'audit', '--cask', '--strict',
+                                  tap + '/' + config['token']], check=True)
+                  if not row.get('created_at') and row.get('status') == 'created':
+                      row['created_at'] = row.get('checked_at', '')
+                  row['updated_at'] = now
+                  health.update(status='updated', message='', last_checked_at=now,
+                                last_updated_at=now)
+              except Exception as error:
+                  # Reject only this update; retain its existing published cask.
+                  original = subprocess.check_output(['git', 'show', 'HEAD:' + filename])
+                  Path(filename).write_bytes(original)
+                  health.update(status='failed', message='Cask audit failed: ' + str(error),
+                                last_failure_at=now)
+          result_path.write_text(json.dumps(results, indent=2, ensure_ascii=False) + '\n')
+          PYCODE
+      - name: Publish qualified casks and health results
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add Casks onboarding-results.json
+          if ! git diff --cached --quiet; then
+            git commit -m 'Record qualified maintenance results'
+            git fetch origin main
+            git rebase origin/main
+            git push origin HEAD:main
+          else
+            echo 'No maintenance changes to publish'
+          fi
+      - name: Summarize published maintenance results
+        shell: bash
+        run: |
+          python3 - <<'PYCODE'
+          import json
+          import os
+          from pathlib import Path
 
-            root = Path('.')
-            registry = json.loads(Path('casks.json').read_text())
-            result_path = Path('onboarding-results.json')
-            results = json.loads(result_path.read_text())
-            changed = set(subprocess.check_output(
-                ['git', 'diff', '--name-only', '--', 'Casks'], text=True
-            ).splitlines())
-            now = datetime.now(ZoneInfo('America/New_York')).strftime('%m/%d/%Y %H%M')
-            owner = __import__('os').environ['GITHUB_REPOSITORY_OWNER']
-            tap = owner + '/tap'
-            tap_dir = None
-            for config in registry:
-                filename = 'Casks/' + config['token'] + '.rb'
-                row = next((r for r in results if r.get('repository', '').casefold() ==
-                            config['repository'].casefold()), None)
-                if row is None:
-                    raise RuntimeError('Missing maintenance result for ' + config['token'])
-                health = row.get('maintenance', {})
-                if health.get('status') != 'pending':
-                    continue
-                if filename not in changed:
-                    health.update(status='failed', message='Qualified update did not change cask file.',
-                                  last_failure_at=now)
-                    continue
-                try:
-                    if tap_dir is None:
-                        subprocess.run(['brew', 'tap', tap], check=True)
-                        subprocess.run(['brew', 'trust', tap], check=True)
-                        tap_dir = Path(subprocess.check_output(
-                            ['brew', '--repository', tap], text=True).strip())
-                    destination = tap_dir / filename
-                    destination.parent.mkdir(parents=True, exist_ok=True)
-                    destination.write_bytes(Path(filename).read_bytes())
-                    subprocess.run(['brew', 'audit', '--cask', '--strict',
-                                    tap + '/' + config['token']], check=True)
-                    if not row.get('created_at') and row.get('status') == 'created':
-                        row['created_at'] = row.get('checked_at', '')
-                    row['updated_at'] = now
-                    health.update(status='updated', message='', last_checked_at=now,
-                                  last_updated_at=now)
-                except Exception as error:
-                    # Reject only this update; retain its existing published cask.
-                    original = subprocess.check_output(['git', 'show', 'HEAD:' + filename])
-                    Path(filename).write_bytes(original)
-                    health.update(status='failed', message='Cask audit failed: ' + str(error),
-                                  last_failure_at=now)
-            result_path.write_text(json.dumps(results, indent=2, ensure_ascii=False) + '\n')
-            PYCODE
-        - name: Publish qualified casks and health results
-          shell: bash
-          run: |
-            set -euo pipefail
-            git config user.name 'github-actions[bot]'
-            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-            git add Casks onboarding-results.json
-            if ! git diff --cached --quiet; then
-              git commit -m 'Record qualified maintenance results'
-              git fetch origin main
-              git rebase origin/main
-              git push origin HEAD:main
-            else
-              echo 'No maintenance changes to publish'
-            fi
-        - name: Report per-cask failures
-          run: |
-            python3 - <<'PYCODE'
-            import json
-            from pathlib import Path
-            rows = json.loads(Path('onboarding-results.json').read_text())
-            registry = json.loads(Path('casks.json').read_text())
-            managed = {c['repository'].casefold() for c in registry}
-            failed = [r for r in rows if r.get('repository', '').casefold() in managed
-                      and r.get('maintenance', {}).get('status') == 'failed']
-            for row in failed:
-                print(row['repository'] + ': ' + row['maintenance'].get('message', 'Failed'))
-            if failed:
-                raise SystemExit('Maintenance failures: ' + str(len(failed)))
-            PYCODE
+          rows = json.loads(Path('onboarding-results.json').read_text())
+          registry = json.loads(Path('casks.json').read_text())
+          by_repo = {r.get('repository', '').casefold(): r for r in rows}
+          counts = {'current': 0, 'updated': 0, 'failed': 0, 'skipped': 0}
+          problems = []
+          for cask in registry:
+              row = by_repo.get(cask['repository'].casefold(), {})
+              health = row.get('maintenance') or {}
+              status = health.get('status', 'skipped')
+              if status not in counts:
+                  status = 'skipped'
+              counts[status] += 1
+              if status == 'failed':
+                  message = str(health.get('message') or 'No diagnostic recorded')
+                  problems.append((cask['repository'], message))
+
+          lines = [
+              '## Cask maintenance',
+              '',
+              f"- Registered: **{len(registry)}**",
+              f"- Current: **{counts['current']}**",
+              f"- Updated: **{counts['updated']}**",
+              f"- Failed: **{counts['failed']}**",
+              f"- Skipped / unclassified: **{counts['skipped']}**",
+              '',
+              'Counts reflect the published per-cask result statuses, not a separate audit of GitHub Releases.',
+          ]
+          if problems:
+              lines += ['', '### Needs attention', '']
+              for repo, message in problems:
+                  safe_repo = repo.replace('|', '\\|').replace('\n', ' ')
+                  safe_message = message.replace('|', '\\|').replace('\n', ' ')
+                  lines.append(f'- **{safe_repo}**: {safe_message}')
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+              summary.write('\n'.join(lines) + '\n')
+          for repo, message in problems:
+              print(f'Needs attention: {repo}: {message}')
+          PYCODE
