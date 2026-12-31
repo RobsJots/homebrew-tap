@@ -194,7 +194,7 @@ a { color: #2677ce; }
       <tr>
         <th>Repository</th>
         <th>Status</th>
-        <th>Updated on (ET)</th>
+        <th>Last updated</th>
         <th>Homebrew cask</th>
         <th>Removal token</th>
         <th>Management</th>
@@ -263,7 +263,7 @@ function dateStringKey(text) {
 }
 function addLabels(tr) {
   [...tr.cells].forEach((td,i) => td.dataset.label =
-    ['Repository','Status','Updated on','Homebrew cask','Removal token','Management','Review'][i]);
+    ['Repository','Status','Last updated','Homebrew cask','Removal token','Management','Review'][i]);
 }
 
 function cell(row, text) {
@@ -411,10 +411,10 @@ function addTokenCell(row, entry) {
       healthTd.append(health);
       const lastCheck = e.maintenance?.last_checked_at;
       if (lastCheck) {
-        health.title = 'Last successful check: ' + lastCheck + ' ET';
+        health.title = 'Last successful check: ' + lastCheck;
         const checked = document.createElement('small');
         checked.className = 'maintenance-checked';
-        checked.textContent = 'Checked ' + lastCheck + ' ET';
+        checked.textContent = 'Checked ' + lastCheck;
         healthTd.append(checked);
       }
       if (recentlyUpdated(e)) {
@@ -735,7 +735,7 @@ function formatEastern(value) {
   const date = new Date(value);
   if (!value || !Number.isFinite(date.getTime())) return 'Unavailable';
   const parts = Object.fromEntries(easternTime.formatToParts(date).map(p => [p.type,p.value]));
-  return `${parts.month}/${parts.day}/${parts.year} ${parts.hour}${parts.minute} ET`;
+  return `${parts.month}/${parts.day}/${parts.year} ${parts.hour}${parts.minute}`;
 }
 async function githubJson(route) {
   const controller = new AbortController();
