@@ -46,7 +46,7 @@ input { flex: 1 1 260px; }
   .summary-count:hover { background:#8883; }
   .summary-count[aria-pressed="true"] { border-color:#2677ce; box-shadow:inset 0 0 0 1px #2677ce; }
   .summary-count:focus-visible { outline:2px solid #2677ce; outline-offset:2px; }
-  .badge.maintenance-updated { background:#d889173d; color:inherit; border:1px solid #e0a33c; font-weight:750; }
+  .recent-update { display:inline-block; margin-top:5px; padding:2px 7px; border:1px solid #e0a33c; border-radius:6px; background:#d889173d; font-size:.82rem; font-weight:750; }
   tr.recently-updated { box-shadow:inset 4px 0 #e0a33c; }
 .detail { margin-top:7px; }
 .detail summary { cursor:pointer; font-weight:600; }
@@ -193,11 +193,11 @@ a { color: #2677ce; }
     <thead>
       <tr>
         <th>Repository</th>
-        <th>Created/Updated (ET)</th>
-        <th>Maintenance</th>
+        <th>Status</th>
+        <th>Updated on (ET)</th>
         <th>Homebrew cask</th>
         <th>Removal token</th>
-        <th>Status</th>
+        <th>Management</th>
         <th>Review</th>
       </tr>
     </thead>
@@ -227,12 +227,26 @@ const labels = {created:'Created', already_available:'Official cask available',
   unsupported:'Unsupported', removed:'Removed'};
 const statusLabel = s => labels[s] || String(s || 'Unknown').replaceAll('_',' ');
 const isProblem = e => ['manual_review','failed','unsupported'].includes(e.status);
-const displayTime = e => e.updated_at || e.created_at || e.checked_at || '—';
+const displayTime = e => e.maintenance?.last_updated_at || e.updated_at || '—';
 const maintenanceLabel = e => {
   if (!e.managed) return '—';
   const state = e.maintenance?.status;
-  return ({current:'Current', updated:'Updated', failed:'Failed', pending:'Pending audit'})[state] || 'Not yet checked';
+  return ({current:'Current', updated:'Current', failed:'Failed', pending:'Pending audit'})[state] || 'Not yet checked';
 };
+// A recent update remains visible even after the next successful check.
+const updateAgeDays = e => {
+  const text = e.maintenance?.last_updated_at || e.updated_at;
+  const m = String(text || '').match(/^(\d\d)\/(\d\d)\/(\d{4}) (\d{2})(\d{2})$/);
+  if (!m) return Infinity;
+  const then = Date.UTC(+m[3], +m[1]-1, +m[2], +m[4], +m[5]);
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone:'America/New_York', year:'numeric', month:'2-digit', day:'2-digit',
+    hour:'2-digit', minute:'2-digit', hourCycle:'h23'
+  }).formatToParts(new Date()).map(p => [p.type,p.value]));
+  const now = Date.UTC(+parts.year, +parts.month-1, +parts.day, +parts.hour, +parts.minute);
+  return (now - then) / 86400000;
+};
+const recentlyUpdated = e => e.managed && updateAgeDays(e) >= 0 && updateAgeDays(e) < 3;
 const needsAttention = e => ['failed','pending'].includes(e.maintenance?.status) ||
   (!e.managed && ['manual_review','failed','unsupported'].includes(e.status));
 const isMyTap = e => e.managed ||
@@ -249,7 +263,7 @@ function dateStringKey(text) {
 }
 function addLabels(tr) {
   [...tr.cells].forEach((td,i) => td.dataset.label =
-    ['Repository','Created/Updated','Maintenance','Homebrew cask','Removal token','Status','Review'][i]);
+    ['Repository','Status','Updated on','Homebrew cask','Removal token','Management','Review'][i]);
 }
 
 function cell(row, text) {
@@ -364,12 +378,14 @@ function addTokenCell(row, entry) {
       if (sort === 'attention') {
         const priority = Number(needsAttention(b)) - Number(needsAttention(a));
         if (priority) return priority;
-        // After attention items, show successfully updated casks before current ones.
-        const updated = Number(b.maintenance?.status === 'updated') -
-                        Number(a.maintenance?.status === 'updated');
+        const updated = Number(recentlyUpdated(b)) - Number(recentlyUpdated(a));
         if (updated) return updated;
-        const recent = dateStringKey(activityTime(b)).localeCompare(dateStringKey(activityTime(a)));
-        return recent || String(a.repository || '').localeCompare(String(b.repository || ''));
+        if (recentlyUpdated(a) && recentlyUpdated(b)) {
+          const byUpdate = dateStringKey(displayTime(b)).localeCompare(dateStringKey(displayTime(a)));
+          if (byUpdate) return byUpdate;
+        }
+        const byActivity = dateStringKey(activityTime(b)).localeCompare(dateStringKey(activityTime(a)));
+        return byActivity || String(a.repository || '').localeCompare(String(b.repository || ''));
       }
       if (sort === 'checked_at' || sort === 'oldest') {
         const cmp = dateKey(a).localeCompare(dateKey(b));
@@ -382,18 +398,15 @@ function addTokenCell(row, entry) {
     $('rows').replaceChildren();
     for (const e of filtered) {
       const tr = document.createElement('tr');
-      if (e.maintenance?.status === 'updated') tr.classList.add('recently-updated');
+      if (recentlyUpdated(e)) tr.classList.add('recently-updated');
       const repo = String(e.repository || '');
       linkCell(tr, repo, /^[-\w.]+\/[-\w.]+$/.test(repo)
         ? `https://github.com/${repo}` : '');
-      const when = cell(tr, displayTime(e));
-      when.title = e.updated_at ? 'Last qualified update' :
-        (e.created_at || e.status === 'created') ? 'Created' : 'Last onboarding check';
       const healthTd = document.createElement('td');
       const health = document.createElement('span');
       health.className = 'badge ' + (e.maintenance?.status === 'failed' ? 'failed' :
-        e.maintenance?.status === 'updated' ? 'maintenance-updated' :
-        e.maintenance?.status === 'current' ? 'created' : '');
+        e.maintenance?.status === 'current' || e.maintenance?.status === 'updated'
+          ? 'created' : '');
       health.textContent = maintenanceLabel(e);
       healthTd.append(health);
       const lastCheck = e.maintenance?.last_checked_at;
@@ -404,7 +417,15 @@ function addTokenCell(row, entry) {
         checked.textContent = 'Checked ' + lastCheck + ' ET';
         healthTd.append(checked);
       }
+      if (recentlyUpdated(e)) {
+        const recent = document.createElement('span');
+        recent.className = 'recent-update';
+        recent.textContent = 'Updated recently';
+        healthTd.append(recent);
+      }
       tr.append(healthTd);
+      const when = cell(tr, displayTime(e));
+      when.title = displayTime(e) === '—' ? 'No recorded cask update' : 'Last successful cask update';
       linkCell(tr, e.cask || '—', e.cask_url);
       addTokenCell(tr, e);
       const badgeTd = document.createElement('td');
@@ -447,18 +468,18 @@ function addTokenCell(row, entry) {
   }
   function buildSummary() {
     const counts = [
-      ['Managed', 'managed', entries.filter(e => e.managed).length],
-      ['Needs attention', 'attention_only', entries.filter(e => isMyTap(e) && needsAttention(e)).length],
-      ['Official', 'official', entries.filter(e => !e.managed && e.status === 'already_available').length],
-      ['Removed', 'removed', entries.filter(e => !e.managed && e.status === 'removed').length]
+      ['Managed','managed', entries.filter(e => e.managed).length],
+      ['Needs attention','attention_only', entries.filter(e => isMyTap(e) && needsAttention(e)).length],
+      ['Official','official', entries.filter(e => !e.managed && e.status === 'already_available').length],
+      ['Removed','removed', entries.filter(e => !e.managed && e.status === 'removed').length]
     ];
     $('summary').replaceChildren();
     for (const [label,view,count] of counts) {
       const item = document.createElement('button');
       item.type = 'button';
       item.className = 'summary-count';
-      item.textContent = `${label}: ${count}`;
       item.dataset.view = view;
+      item.textContent = `${label}: ${count}`;
       item.setAttribute('aria-pressed', String($('status').value === view));
       item.addEventListener('click', () => {
         $('status').value = view;
@@ -470,8 +491,8 @@ function addTokenCell(row, entry) {
     }
   }
   function updateSummarySelection() {
-    for (const item of $('summary').querySelectorAll('button[data-view]')) {
-      item.setAttribute('aria-pressed', String(item.dataset.view === $('status').value));
+    for (const button of $('summary').querySelectorAll('button[data-view]')) {
+      button.setAttribute('aria-pressed', String(button.dataset.view === $('status').value));
     }
   }
   async function attachIssues() {
