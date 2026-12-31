@@ -21,7 +21,7 @@
     "maintenance": {
       "status": "current",
       "message": "",
-      "last_checked_at": "12/31/2026 0444"
+      "last_checked_at": "12/31/2026 0958"
     }
   },
   {
@@ -34,9 +34,9 @@
     "checked_at": "12/26/2026 1327",
     "timezone": "America/New_York",
     "maintenance": {
-      "status": "updated",
+      "status": "current",
       "message": "",
-      "last_checked_at": "12/31/2026 0444",
+      "last_checked_at": "12/31/2026 0958",
       "last_updated_at": "12/31/2026 0444"
     },
     "created_at": "12/26/2026 1327",
@@ -54,7 +54,7 @@
     "maintenance": {
       "status": "current",
       "message": "",
-      "last_checked_at": "12/31/2026 0444",
+      "last_checked_at": "12/31/2026 0958",
       "last_updated_at": "12/30/2026 1242"
     },
     "created_at": "12/27/2026 1218",
@@ -72,7 +72,7 @@
     "maintenance": {
       "status": "current",
       "message": "",
-      "last_checked_at": "12/31/2026 0444"
+      "last_checked_at": "12/31/2026 0958"
     }
   },
   {
@@ -84,6 +84,11 @@
     "message": "New cask generated and awaiting workflow publication.",
     "checked_at": "12/31/2026 0937",
     "timezone": "America/New_York",
-    "created_at": "12/31/2026 0937"
+    "created_at": "12/31/2026 0937",
+    "maintenance": {
+      "status": "current",
+      "message": "",
+      "last_checked_at": "12/31/2026 0958"
+    }
   }
 ]
