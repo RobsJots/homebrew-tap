@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Homebrew Onboarding Results</title>
+<link rel="icon" type="image/png" sizes="64x64" href="favicon.png">
+<link rel="icon" type="image/png" sizes="512x512" href="icon-512.png">
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Homebrew Tap">
 <style>
 :root {
   color-scheme: light dark;
@@ -105,7 +109,6 @@ a { color: #2677ce; }
   .token { white-space:normal; }
   .copy { margin:4px 0 0 8px; }
 }
-
 /* Compact, read-only automation health summary. */
 .automation {
   display:grid;
@@ -128,7 +131,6 @@ a { color: #2677ce; }
 </style>
 </head>
 <body>
-
 <header>
   <h1>Homebrew Onboarding</h1>
   <div class="muted">
@@ -136,7 +138,6 @@ a { color: #2677ce; }
     Times shown in US Eastern, 24-hour format
   </div>
 </header>
-
 <section class="automation" aria-label="Automation status">
   <div class="automation-card">
     <h2>Cask maintenance</h2>
@@ -173,10 +174,8 @@ a { color: #2677ce; }
     <option value="status">Status A–Z</option>
   </select>
 </div>
-
 <div id="summary" class="summary" aria-label="Outcome summary"></div>
 <div id="message" role="status">Loading results…</div>
-
 <div class="panel">
   <table>
     <thead>
@@ -193,22 +192,16 @@ a { color: #2677ce; }
     <tbody id="rows"></tbody>
   </table>
 </div>
-
 <script>
 'use strict';
-
 const $ = id => document.getElementById(id);
-
 const path = location.pathname.split('/').filter(Boolean);
 const owner = location.hostname.split('.')[0];
 const repository = path[0];
-
 const baseUrl =
   `https://raw.githubusercontent.com/${encodeURIComponent(owner)}/${encodeURIComponent(repository)}/main/`;
-
 const apiBase =
   `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repository)}/contents/`;
-
 let entries = [];
 let managedRepositories = new Set();
 const labels = {created:'Created', already_available:'Official cask available',
@@ -240,17 +233,14 @@ function addLabels(tr) {
   [...tr.cells].forEach((td,i) => td.dataset.label =
     ['Repository','Created/Updated','Status','Maintenance','Homebrew cask','Removal token','Review'][i]);
 }
-
 function cell(row, text) {
   const td = document.createElement('td');
   td.textContent = text ?? '';
   row.append(td);
   return td;
 }
-
 function linkCell(row, label, url) {
   const td = document.createElement('td');
-
   if (url && /^https:\/\//.test(url)) {
     const a = document.createElement('a');
     a.href = url;
@@ -260,23 +250,18 @@ function linkCell(row, label, url) {
   } else {
     td.textContent = label || '—';
   }
-
   row.append(td);
 }
-
 function dateKey(e) {
   const m = String(displayTime(e) === '—' ? '' : displayTime(e))
     .match(/^(\d\d)\/(\d\d)\/(\d{4}) (\d{4})$/);
-
   return m
     ? `${m[3]}${m[1]}${m[2]}${m[4]}`
     : '';
 }
-
 function addTokenCell(row, entry) {
   const td = document.createElement('td');
   td.className = 'token';
-
   // Only casks belonging to this tap are removable
   // through its removal workflow.
   const token =
@@ -284,24 +269,20 @@ function addTokenCell(row, entry) {
     /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(entry.cask || '')
       ? entry.cask
       : '';
-
   if (!token) {
     td.textContent = '—';
   } else {
     const code = document.createElement('code');
     code.textContent = token;
     td.append(code);
-
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'copy';
     button.textContent = 'Copy';
-
     button.setAttribute(
       'aria-label',
       `Copy removal token ${token}`
     );
-
     if (entry.status === 'removed') {
       button.disabled = true;
       button.title = 'This cask has already been removed';
@@ -310,32 +291,25 @@ function addTokenCell(row, entry) {
         try {
           await navigator.clipboard.writeText(token);
           button.textContent = 'Copied!';
-
           setTimeout(() => {
             button.textContent = 'Copy';
           }, 1600);
-
         } catch {
           // If clipboard access is denied, select the
           // token so it can be copied manually.
           const range = document.createRange();
           range.selectNodeContents(code);
-
           const selection = window.getSelection();
           selection.removeAllRanges();
           selection.addRange(range);
-
           button.textContent = 'Select & copy';
         }
       });
     }
-
     td.append(button);
   }
-
   row.append(td);
 }
-
   function render() {
     const term = $('search').value.toLowerCase().trim();
     const view = $('status').value;
@@ -465,19 +439,14 @@ async function readJson(filename) {
     baseUrl + filename,
     apiBase + filename + '?ref=main'
   ];
-
   const errors = [];
-
   for (const url of urls) {
     const controller = new AbortController();
-
     const timer = setTimeout(() => {
       controller.abort();
     }, 10000);
-
     try {
       const separator = url.includes('?') ? '&' : '?';
-
       const response = await fetch(
         url + separator + 't=' + Date.now(),
         {
@@ -485,18 +454,14 @@ async function readJson(filename) {
           signal: controller.signal
         }
       );
-
       if (!response.ok) {
         throw Error('HTTP ' + response.status);
       }
-
       const body = await response.json();
-
       // Raw GitHub returns the JSON array directly.
       if (Array.isArray(body)) {
         return body;
       }
-
       // GitHub's Contents API returns Base64 content.
       if (
         body &&
@@ -506,36 +471,28 @@ async function readJson(filename) {
         const decoded = atob(
           body.content.replace(/\s/g, '')
         );
-
         const bytes = Uint8Array.from(
           decoded,
           c => c.charCodeAt(0)
         );
-
         const parsed = JSON.parse(
           new TextDecoder().decode(bytes)
         );
-
         if (Array.isArray(parsed)) {
           return parsed;
         }
       }
-
       throw Error('Expected a JSON array');
-
     } catch (error) {
       errors.push(error.message);
-
     } finally {
       clearTimeout(timer);
     }
   }
-
   throw Error(
     filename + ': ' + errors.join('; ')
   );
 }
-
 async function load() {
   try {
     if (!owner || !repository) {
@@ -543,16 +500,13 @@ async function load() {
         'Could not identify GitHub Pages repository'
       );
     }
-
     $('message').textContent = 'Loading results…';
-
     // Load both sources independently.
     // A failure in one must not hide the other.
     const [results, managed] = await Promise.allSettled([
       readJson('onboarding-results.json'),
       readJson('casks.json')
     ]);
-
     if (
       results.status === 'rejected' &&
       managed.status === 'rejected'
@@ -563,12 +517,10 @@ async function load() {
         managed.reason.message
       );
     }
-
     const reported =
       results.status === 'fulfilled'
         ? results.value
         : [];
-
     const registry =
       managed.status === 'fulfilled'
         ? managed.value
@@ -576,9 +528,7 @@ async function load() {
     if (managed.status === 'rejected') {
         $('status').value = 'all';
       }
-
     const byRepo = new Map();
-
     // Preserve onboarding outcomes.
     for (const item of reported) {
       if (
@@ -591,7 +541,6 @@ async function load() {
         );
       }
     }
-
     // Add registered applications that predate
     // onboarding-results.json.
     for (const item of registry) {
@@ -602,10 +551,8 @@ async function load() {
       ) {
         continue;
       }
-
       const key = item.repository.toLowerCase();
       const existing = byRepo.get(key);
-
       // The registry is authoritative for applications
       // currently managed by this tap.
       if (
@@ -624,29 +571,24 @@ async function load() {
           maintenance: existing?.maintenance,
           message: 'Managed by this tap (registry entry).'
         });
-
       } else {
         byRepo.set(key, {...existing, provider: 'personal_tap', cask: item.token});
       }
     }
-
     managedRepositories = new Set(registry.filter(item =>
       item && typeof item.repository === 'string' && typeof item.token === 'string'
     ).map(item => item.repository.toLowerCase()));
     entries = [...byRepo.values()].map(item => ({
       ...item, managed: managedRepositories.has(item.repository.toLowerCase())
     }));
-
     buildSummary();
     render();
     attachIssues();
-
     // Report partial failures without hiding
     // successfully retrieved records.
     const warnings = [results, managed].filter(
       x => x.status === 'rejected'
     );
-
     if (warnings.length) {
       $('message').textContent +=
         ' · Partial data: ' +
@@ -654,22 +596,18 @@ async function load() {
           x => x.reason.message
         ).join('; ');
     }
-
   } catch (error) {
     $('message').textContent =
       'Could not load dashboard data: ' +
       error.message;
   }
 }
-
 for (const id of ['search', 'status', 'sort']) {
   $(id).addEventListener(
     id === 'search' ? 'input' : 'change',
     render
   );
 }
-
-
 // All information is read-only. A successful check is a completed "maintain"
 // job, not merely a successful publication-test workflow.
 const githubRepoApi = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repository)}`;
