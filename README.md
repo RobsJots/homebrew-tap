@@ -1,222 +1,113 @@
 # GitHub-to-Homebrew Tap Automation
 
-**Bring more GitHub-hosted macOS applications into Homebrew, and manage them alongside the applications already available through existing taps.**
+I like finding useful Mac apps on GitHub. What I don't like is keeping a separate mental list of where I found them, how I installed them, and whether somebody has released an update.
 
-This project generates and maintains Homebrew casks from compatible GitHub releases. It is intended for people who want one place to manage their applications and for developers who want a straightforward way to distribute their own software through Homebrew.
+So I built a way to bring more of those apps into Homebrew, without making packaging and maintenance another hobby.
 
-> **Project status:** The personal tap has completed a live onboarding, publication, installation, and launch test with VoxtMini. Automated upgrades, broader release compatibility, and independent template deployments still need testing.
+**[Explore my live Homebrew dashboard](https://robsjots.github.io/homebrew-tap/)** · **[Browse the repository](https://github.com/RobsJots/homebrew-tap)**
 
-## Why this exists
+## Less busywork, more useful software
 
-Not every open-source macOS application on GitHub has a Homebrew cask. When an application is missing, installing and updating it often means using a separate download or updater. Over time, that makes it harder to keep track of what is installed and which applications need attention.
+I made an **Add to Homebrew** Shortcut for iOS and macOS so I can start onboarding an app without opening GitHub Actions or typing commands.
 
-The idea is simple: **if a compatible macOS application is released on GitHub, make it possible to manage that application through Homebrew even when an existing cask is unavailable.** The system examines its releases, generates a cask, publishes it to a personal tap, and maintains the definition as new releases become available. Homebrew and Homebrew management applications can then provide a more consistent installation and update experience.
+When I find an app I want to manage, I share its GitHub repository straight from the project's main code page using Apple's Share Sheet. The Shortcut uses my personal GitHub access token to trigger my tap's onboarding workflow. I don't have to hunt through the project's releases, and it works just as well on my iPhone when I'm out as it does at my Mac.
 
-This doesn't replace Homebrew's existing catalog. It fills gaps in it.
+**GitHub Actions then takes over:**
 
-### For independent developers
+- **Finds the right release:** Inspects the project's GitHub releases and checks that the application and download are suitable.
+- **Builds the cask:** Generates and validates the Homebrew definition, then publishes a qualifying result to my tap.
+- **Monitors releases:** Checks upstream releases hourly, with an independent Cloudflare scheduler providing another hourly trigger.
+- **Maintains the tap:** Runs scheduled maintenance every six hours and updates casks when supported new releases qualify.
+- **Retries runner hiccups:** Retries eligible GitHub runner-capacity failures without mistaking application or validation failures for runner problems.
+- **Reports activity:** Records additions, updates, failures, and maintenance results for the dashboard.
+- **Builds the Sparkle Command Line Interface (CLI):** Automatically builds and packages the CLI from the latest official Sparkle release (more on that later).
 
-Independent macOS developers can use this project to create and maintain their own Homebrew taps, making their applications available for installation and updates through Homebrew without submitting them to the official Homebrew repository.
+<u>In short:</u>  
+**Find an application → Share its GitHub repository → Shortcut authenticates and triggers onboarding → GitHub Actions takes over.**
 
-By deploying the repository template under their own GitHub account, developers gain an automated distribution and maintenance system that integrates with their existing GitHub release process.
+The work runs through GitHub Actions. My Mac doesn't need to stay on to watch releases or generate casks.
 
-This gives independent developers greater control over how their software is distributed while providing users with a familiar, standardized installation and update experience.
+**Current scope:** GitHub-hosted macOS applications compatible with **Apple Silicon**, distributed as **DMG** or **ZIP** downloads. Not every release is packaged the same way, and qualification can reject an unsuitable one.
 
-### Remote-first by design
+## The dashboard
 
-Release inspection, cask generation, publication, and maintenance run on GitHub Actions rather than on a personal computer. No always-on Mac, local packaging service, or background watcher is needed. That keeps local storage, processing, electricity use, and maintenance overhead down. Efficient use of GitHub runners also helps reduce contention and unnecessary waiting.
+[**Open my dashboard →**](https://robsjots.github.io/homebrew-tap/)
 
-Homebrew still downloads and installs applications on the destination Mac. GitHub Actions has its own quotas and availability limits.
+The dashboard is a live view of my tap: what's managed, what's newly added or recently updated, what needs attention, and how maintenance and the Sparkle CLI build are doing. You can follow developer repositories and see the results without digging through workflow logs.
 
-## How it works
+The longer-term idea is that someone running their own copy could have the same kind of dashboard for their applications.
 
-```text
-GitHub application release
-        |
-        v
-Submit repository URL to your tap
-        |
-        v
-GitHub Actions checks the release and macOS application
-        |
-        v
-Generate and validate Homebrew cask
-        |
-        v
-Publish cask and update registry/dashboard
-        |
-        v
-Install and manage the app through Homebrew
+## Try the tap as a proof of concept
+
+If you're curious whether Homebrew can handle an app from a personal tap, try one of the casks listed on [my dashboard](https://robsjots.github.io/homebrew-tap/). Pick its cask name and use:
+
+```sh
+brew tap robsjots/tap
+brew info --cask robsjots/tap/CASK_NAME
+brew install --cask robsjots/tap/CASK_NAME
 ```
 
-You can add applications through GitHub Actions or the optional Add to Homebrew Apple Shortcut. Once submitted, GitHub handles the processing automatically. You can follow the results through the dashboard or GitHub Actions.
+Then, when a qualifying new release is published to the tap, the usual Homebrew update and upgrade process can pick it up:
 
-## Installing an application from a tap
-
-Replace `YOUR_USER` with the tap owner's GitHub username and `APP` with the cask name. The examples assume a repository named `homebrew-tap`, which Homebrew addresses as `YOUR_USER/tap`.
-
-```bash
-brew tap YOUR_USER/tap
-brew info --cask YOUR_USER/tap/APP
-brew install --cask YOUR_USER/tap/APP
-```
-
-A fully qualified install command selects the cask from that tap. Current Homebrew supports trusting an individual cask rather than every item in a third-party tap:
-
-```bash
-brew trust --cask YOUR_USER/tap/APP
-```
-
-If you trust the entire tap, including future casks and commands, you can instead use:
-
-```bash
-brew trust YOUR_USER/tap
-```
-
-To manage an installed application:
-
-```bash
+```sh
 brew update
-brew upgrade --cask YOUR_USER/tap/APP
-brew list --cask --versions APP
-brew uninstall --cask YOUR_USER/tap/APP
+brew upgrade --cask robsjots/tap/CASK_NAME
 ```
 
-A new upstream release is available to Homebrew once the tap's cask has been updated. As with any third-party tap, review the publisher and software source before installing.
+Compatible Homebrew management apps (I use [Brasseur](https://github.com/dorianbayart/brasseur)) can also show and manage casks installed this way. That's the point of the demonstration: a GitHub app can become part of the same workflow as the rest of your Homebrew software. You're welcome to keep using my tap, but my larger aim is to make it practical to run your own.
 
-## Creating your own tap
+## For independent developers
 
-The intended public release is a reusable GitHub repository template. Each copy operates independently under its owner's account. The following describes the setup process; the template has not yet been validated under a second account.
+**If you're publishing one macOS app or a whole collection, a personal Homebrew tap gives you a distribution route you control, with a familiar install and update experience for your users and less repetitive release work for you.**
 
-1. Create a repository named `homebrew-tap` under your GitHub account using **Use this template** once template mode is enabled.
-2. Enable GitHub Actions and review the workflows' repository permissions. Publishing needs permission to commit generated casks and registry changes to your repository.
-3. Configure repository ownership, branch names, and dashboard settings for your account. Owner-independent configuration is still being finalized; check that no destination points to the original tap before publishing.
-4. Enable GitHub Pages if you want the read-only dashboard.
-5. Submit a compatible GitHub application for qualification, inspect the result, and publish it to your tap.
-6. Share your tap and installation commands with users.
+You can keep publishing your application through GitHub Releases while a separate tap supplies the Homebrew cask. That means users can install through Homebrew instead of finding the right download on every release, and new qualifying versions can flow into the tap without rebuilding the cask by hand each time.
 
-For a developer distributing one or more of their own applications, this is the same process as for a personal collection tap. No access to another maintainer's repository is involved.
+There's no requirement to get an app accepted into Homebrew's main catalog before distributing it through your own tap. You can support multiple applications, keep the releases under your control, and offer the same familiar Homebrew install and update experience.
 
-### Repository components
+The direction for this repository is a forkable, owner-configurable template: your account, your tap, your applications, your workflows, and your dashboard.
 
-| Component | Purpose |
-| --- | --- |
-| `onboard_cask.py` and `.github/workflows/onboard-cask.yml` | Release qualification, cask generation, and publication |
-| `Casks/*.rb` | Published cask definitions |
-| `casks.json` | Registry of managed applications |
-| `onboarding-results.json` | Latest onboarding results |
-| `index.html` | Read-only dashboard |
-| `maintain_casks.py` and `.github/workflows/maintain-casks.yml` | Release maintenance |
-| `remove_cask.py` and `.github/workflows/remove-cask.yml` | Remove casks from the tap |
-| `retry_onboarding.py` and `.github/workflows/retry-onboarding.yml` | Recovery from qualifying GitHub runner-capacity failures |
+My implementation is running now; the independent template setup and its documentation are still being finalized.
 
-## Adding an application
+## Sparkle and Hammerspoon 2 on my Mac
 
-The onboarding workflow accepts two inputs:
+Homebrew is only part of my update setup.
 
-- `repository_url`: the GitHub repository containing the application releases.
-- `publish`: `false` to check without publishing, or `true` to publish when qualification succeeds.
+Plenty of Mac apps use **[Sparkle](https://sparkle-project.org/)** for their own updates, and I wanted a reliable way to keep those applications current alongside everything I manage through Homebrew.
 
-The system looks for supported macOS release archives, inspects the application bundle and architecture, checks signing and other qualification requirements, generates a versioned cask, and audits it before publication.
+For Sparkle-enabled applications, especially ones I leave running, like [Hammerspoon 2](https://github.com/Hammerspoon/Hammerspoon2) and [Dimble](https://github.com/fif7y/dimble), I've found that macOS's automatic-update settings don't always result in timely updates.
 
-Releases vary. Some projects offer multiple architectures, ZIP and DMG packages, full and slim downloads, or delta updates. Asset selection should be based on the actual distribution and installation requirements, not merely the smallest file. If a release cannot be handled reliably, the workflow records a useful reason rather than silently publishing a questionable cask.
+Rather than install Xcode and give up a substantial chunk of disk space just to build one utility, I have GitHub Actions retrieve the official Sparkle source and build only the CLI I need. It packages the result and publishes it as a GitHub Release in my tap repository, where I can keep track of new builds and update my local copy.
 
-### Optional Apple Shortcut
+To bring those updates and Homebrew management together, I've built three complementary Hammerspoon 2 modules.
 
-**Add to Homebrew** offers a quick way for a tap maintainer to submit a GitHub URL from the macOS or iOS Share Sheet. It is not needed by people installing applications.
+The **Sparkle Update Manager** uses that CLI to find installed apps that use Sparkle, check their update feeds, and install available updates on a regular schedule.  
+It also supports release-channel choices, including betas, when I want something newer than the stable release.  
+The manager checks my published CLI releases too, so I can update the tool itself separately from the apps it manages.
 
-In Shortcuts:
+The **Homebrew Tap Manager** gives me local controls for my tap.  
+From my Mac, I can install newly onboarded casks without opening Terminal, uninstall tap-managed applications, or trigger the GitHub workflow that removes a managed cask from my repository.  
+Uninstalling an app locally and removing its published cask are separate actions.
 
-1. Enable **Show in Share Sheet** and receive URLs.
-2. Use **Get URLs from Input**, then **Get Item from List → First Item** to send a single URL.
-3. Add a URL action with your own workflow-dispatch endpoint:
+The **Homebrew Cask Sync Agent** watches for application updates, whether they come directly through Sparkle or through my Sparkle Update Manager.  
+When an application's version changes, the agent synchronizes Homebrew's local installation records. This keeps Homebrew management apps informed of the installed version, so they can recognize and offer a subsequent stable release even when I've been running a beta.
 
-   ```text
-   https://api.github.com/repos/YOUR_USER/homebrew-tap/actions/workflows/onboard-cask.yml/dispatches
-   ```
+<u>In practice:</u>  
+**Sparkle updates an application → the sync agent detects the version change → Homebrew's local records are reconciled → later Homebrew upgrades can work from an accurate installed-version record.**
 
-4. Add **Get Contents of URL** with method `POST` and these headers:
+## Where this is going
 
-   ```text
-   Accept: application/vnd.github+json
-   Authorization: Bearer YOUR_FINE_GRAINED_TOKEN
-   X-GitHub-Api-Version: 2022-11-28
-   ```
+The tap, dashboard, onboarding, release monitoring, and maintenance are working parts of my setup. The independent Cloudflare-to-GitHub dispatch has also been tested. I'm continuing to refine compatibility, resilience, and the owner-independent template so others can run their own version without inheriting my configuration.
 
-5. Use a JSON request body equivalent to:
+The goal hasn't changed: find good software, add it with minimal fuss, and spend less time babysitting updates.
 
-   ```json
-   {
-     "ref": "main",
-     "inputs": {
-       "repository_url": "SHARED_GITHUB_URL",
-       "publish": "true"
-     }
-   }
-   ```
+## Useful links
 
-   Set `repository_url` to the output of **Get Item from List**, not to the literal example text.
-
-6. Add a short confirmation for a successful request. Submission means the workflow was triggered, not that the cask has been published.
-
-Create a fine-grained GitHub personal access token for **your repository only**, with repository **Actions: Read and write**. Keep it private. Do not include credentials in a publicly shared Shortcut or repository. The Shortcut is optional; GitHub Actions can also be used directly.
-
-## Maintenance and removal
-
-**Maintenance:** The maintenance workflow checks upstream releases and updates supported cask definitions. An updated cask becomes available through the tap, after which Homebrew can upgrade the installed application. An end-to-end automatic version upgrade is still awaiting a live test.
-
-**Removal:** The removal workflow removes a cask and its records from the tap. It does not uninstall applications or delete settings on anyone's Mac.
-
-**Retries:** A separate controller handles identified GitHub-hosted runner-capacity failures. Application errors and audit failures are not capacity failures. Retry limits, cancellation, and idle-runner use remain areas for hardening.
-
-## What has been tested
-
-| Capability | Result |
-| --- | --- |
-| Submission from Mac and iPhone | Passed |
-| GitHub Actions qualification and publication | Passed with VoxtMini |
-| Cask, registry, and dashboard updates | Passed |
-| Homebrew discovery and installation | Passed with VoxtMini 0.1.2 |
-| Installed-version tracking and application launch | Passed |
-| Visibility in a Homebrew management app | Observed |
-| Automatic release upgrade | Not yet tested end to end |
-| Adoption of an existing manual installation | Not yet tested |
-| Independent repository-template deployment | Not yet tested |
-
-Ultimate Lemmings was initially packaged manually. Its fresh automated onboarding is being tested separately, including selection among multiple release assets.
-
-## Scope and limitations
-
-- The project targets compatible macOS applications distributed through GitHub releases. Not every repository or release format is supported.
-- A generated cask does not certify the application as safe, nor does it imply endorsement by Homebrew or the upstream developer.
-- Homebrew adoption of an application installed outside Homebrew is separate from generating its cask.
-- GitHub runner availability, API limits, and token expiration can affect automation.
-- Public distribution requires a review of the source application's license and redistribution terms.
-
-## Security and ownership
-
-Each tap owner controls their own repository, workflows, and credentials. People who use the template should publish to their own repositories, not to the original project's tap. People who install applications need no maintainer credentials.
-
-Use the least repository permissions that allow the workflows to operate. Review changes that can run with write access, and keep access tokens out of public files and shared Shortcuts. Trust individual third-party casks when possible; whole-tap trust is a broader decision.
-
-## Before the public template release
-
-- Verify fresh onboarding of releases with multiple macOS download options.
-- Test a real automatic version update and Homebrew upgrade.
-- Finish retry-controller lifecycle improvements.
-- Replace hardcoded owner settings with configuration derived from each repository.
-- Test setup and publication under an independent GitHub account.
-- Select and add an open-source license.
-
-## References
-
+- [My live dashboard](https://robsjots.github.io/homebrew-tap/)
 - [Homebrew taps](https://docs.brew.sh/Taps)
-- [Homebrew tap trust](https://docs.brew.sh/Tap-Trust)
-- [Homebrew cask cookbook](https://docs.brew.sh/Cask-Cookbook)
-- [GitHub repository templates](https://docs.github.com/github/creating-cloning-and-archiving-repositories/creating-a-repository-from-a-template)
-- [GitHub Actions token permissions](https://docs.github.com/actions/writing-workflows/choosing-what-your-workflow-does/controlling-permissions-for-github_token)
-
-## License
-
-A license will be selected and included before the project is released as a reusable public template.
-
+- [Homebrew cask documentation](https://docs.brew.sh/Cask-Cookbook)
+- [GitHub Actions](https://docs.github.com/en/actions)
+- [GitHub repository templates](https://docs.github.com/en/repositories/creating-and-managing-repositories/creating-a-template-repository)
+- [Sparkle](https://sparkle-project.org/)
+- [Hammerspoon 2](https://github.com/Hammerspoon/Hammerspoon2)
+- [Dimble](https://github.com/fif7y/dimble)
+- [Brasseur](https://github.com/dorianbayart/brasseur)
