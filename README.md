@@ -70,7 +70,7 @@ brew trust --cask robsjots/tap/CASK_NAME
 brew trust robsjots/tap
 ```
 
-Then install:
+**Install with:**
 
 ```sh
 brew install --cask robsjots/tap/CASK_NAME
