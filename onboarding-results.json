@@ -74,5 +74,16 @@
       "message": "",
       "last_checked_at": "12/31/2026 0444"
     }
+  },
+  {
+    "repository": "t42ji2ji/desktop-rug",
+    "status": "created",
+    "provider": "personal_tap",
+    "cask": "desktoprug",
+    "cask_url": null,
+    "message": "New cask generated and awaiting workflow publication.",
+    "checked_at": "12/31/2026 0937",
+    "timezone": "America/New_York",
+    "created_at": "12/31/2026 0937"
   }
 ]
