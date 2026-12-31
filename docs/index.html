@@ -46,6 +46,8 @@ input { flex: 1 1 260px; }
   .summary-count:hover { background:#8883; }
   .summary-count[aria-pressed="true"] { border-color:#2677ce; box-shadow:inset 0 0 0 1px #2677ce; }
   .summary-count:focus-visible { outline:2px solid #2677ce; outline-offset:2px; }
+  .recent-add { display:inline-block; margin-top:5px; padding:2px 7px; border:1px solid #258c58; border-radius:6px; background:#1b9c5b2a; font-size:.82rem; font-weight:750; }
+  tr.recently-added { box-shadow:inset 4px 0 #258c58; }
   .recent-update { display:inline-block; margin-top:5px; padding:2px 7px; border:1px solid #e0a33c; border-radius:6px; background:#d889173d; font-size:.82rem; font-weight:750; }
   tr.recently-updated { box-shadow:inset 4px 0 #e0a33c; }
 .detail { margin-top:7px; }
@@ -80,6 +82,8 @@ a { color: #1264b0; }
   .badge.created { background:#176e4666; }
   .badge.failed { background:#a42c3466; }
   .badge.manual_review, .badge.unsupported, .badge.removed { background:#a6792066; }
+  .recent-add { background:#176e4666; border-color:#59c58c; }
+  tr.recently-added { box-shadow:inset 4px 0 #59c58c; }
   .recent-update { background:#8b5b1c88; border-color:#f1b84f; }
   tr.recently-updated { box-shadow:inset 4px 0 #f1b84f; }
   .summary-count[aria-pressed="true"] { border-color:#72b8ff; box-shadow:inset 0 0 0 1px #72b8ff; }
@@ -247,34 +251,38 @@ const maintenanceLabel = e => {
   const state = e.maintenance?.status;
   return ({current:'Current', updated:'Current', failed:'Failed', pending:'Pending audit'})[state] || 'Not yet checked';
 };
-// A recent update remains visible even after the next successful check.
-const updateAgeDays = e => {
-  const text = e.maintenance?.last_updated_at || e.updated_at;
-  const m = String(text || '').match(/^(\d\d)\/(\d\d)\/(\d{4}) (\d{2})(\d{2})$/);
-  if (!m) return Infinity;
-  const then = Date.UTC(+m[3], +m[1]-1, +m[2], +m[4], +m[5]);
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
-    timeZone:'America/New_York', year:'numeric', month:'2-digit', day:'2-digit',
-    hour:'2-digit', minute:'2-digit', hourCycle:'h23'
-  }).formatToParts(new Date()).map(p => [p.type,p.value]));
-  const now = Date.UTC(+parts.year, +parts.month-1, +parts.day, +parts.hour, +parts.minute);
-  return (now - then) / 86400000;
-};
-const recentlyUpdated = e => e.managed && updateAgeDays(e) >= 0 && updateAgeDays(e) < 3;
+  // Creation and successful updates are distinct events. Routine checks never
+  // influence recency, highlights, or default sorting.
+  const createdTime = e => e.created_at ||
+    (e.status === 'created' ? e.checked_at : '') || '';
+  const updatedTime = e => e.maintenance?.last_updated_at || e.updated_at || '';
+  function dateStringKey(text) {
+    const m = String(text || '').match(/^(\d\d)\/(\d\d)\/(\d{4}) (\d{4})$/);
+    return m ? `${m[3]}${m[1]}${m[2]}${m[4]}` : '';
+  }
+  const meaningfulTime = e => [createdTime(e), updatedTime(e)]
+    .filter(dateStringKey).sort((a,b) =>
+      dateStringKey(b).localeCompare(dateStringKey(a)))[0] || '';
+  // Compare against Eastern wall time, matching the existing stored format.
+  function ageDays(text) {
+    const m = String(text || '').match(/^(\d\d)\/(\d\d)\/(\d{4}) (\d{2})(\d{2})$/);
+    if (!m) return Infinity;
+    const then = Date.UTC(+m[3], +m[1]-1, +m[2], +m[4], +m[5]);
+    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+      timeZone:'America/New_York', year:'numeric', month:'2-digit', day:'2-digit',
+      hour:'2-digit', minute:'2-digit', hourCycle:'h23'
+    }).formatToParts(new Date()).map(p => [p.type,p.value]));
+    const now = Date.UTC(+parts.year, +parts.month-1, +parts.day, +parts.hour, +parts.minute);
+    return (now - then) / 86400000;
+  }
+  const withinThreeDays = text => ageDays(text) >= 0 && ageDays(text) < 3;
+  const recentlyAdded = e => e.managed && withinThreeDays(createdTime(e));
+  const recentlyUpdated = e => e.managed && withinThreeDays(updatedTime(e));
+  const recentlyChanged = e => recentlyAdded(e) || recentlyUpdated(e);
 const needsAttention = e => ['failed','pending'].includes(e.maintenance?.status) ||
   (!e.managed && ['manual_review','failed','unsupported'].includes(e.status));
 const isMyTap = e => e.managed ||
   (!e.managed && ['manual_review','failed','unsupported'].includes(e.status));
-const activityTime = e => {
-  const m = e.maintenance || {};
-  return [m.last_failure_at, m.last_checked_at, m.last_updated_at, e.checked_at,
-    e.created_at, e.updated_at].filter(Boolean).sort((a,b) =>
-    dateStringKey(b).localeCompare(dateStringKey(a)))[0] || '';
-};
-function dateStringKey(text) {
-  const m = String(text || '').match(/^(\d\d)\/(\d\d)\/(\d{4}) (\d{4})$/);
-  return m ? `${m[3]}${m[1]}${m[2]}${m[4]}` : '';
-}
 function addLabels(tr) {
   [...tr.cells].forEach((td,i) => td.dataset.label =
     ['Developer Git','Status','Last updated','Cask removal token','Management','Review'][i]);
@@ -392,17 +400,13 @@ function addTokenCell(row, entry) {
       if (sort === 'attention') {
         const priority = Number(needsAttention(b)) - Number(needsAttention(a));
         if (priority) return priority;
-        const updated = Number(recentlyUpdated(b)) - Number(recentlyUpdated(a));
-        if (updated) return updated;
-        if (recentlyUpdated(a) && recentlyUpdated(b)) {
-          const byUpdate = dateStringKey(displayTime(b)).localeCompare(dateStringKey(displayTime(a)));
-          if (byUpdate) return byUpdate;
-        }
-        const byActivity = dateStringKey(activityTime(b)).localeCompare(dateStringKey(activityTime(a)));
-        return byActivity || String(a.repository || '').localeCompare(String(b.repository || ''));
+        const recent = Number(recentlyChanged(b)) - Number(recentlyChanged(a));
+        if (recent) return recent;
+        const byChange = dateStringKey(meaningfulTime(b)).localeCompare(dateStringKey(meaningfulTime(a)));
+        return byChange || String(a.repository || '').localeCompare(String(b.repository || ''));
       }
       if (sort === 'checked_at' || sort === 'oldest') {
-        const cmp = dateKey(a).localeCompare(dateKey(b));
+        const cmp = dateStringKey(meaningfulTime(a)).localeCompare(dateStringKey(meaningfulTime(b)));
         return sort === 'oldest' ? cmp : -cmp;
       }
       if (sort === 'repository_desc')
@@ -412,7 +416,8 @@ function addTokenCell(row, entry) {
     $('rows').replaceChildren();
     for (const e of filtered) {
       const tr = document.createElement('tr');
-      if (recentlyUpdated(e)) tr.classList.add('recently-updated');
+      if (recentlyAdded(e)) tr.classList.add('recently-added');
+      else if (recentlyUpdated(e)) tr.classList.add('recently-updated');
       const repo = String(e.repository || '');
       linkCell(tr, repo, /^[-\w.]+\/[-\w.]+$/.test(repo)
         ? `https://github.com/${repo}` : '');
@@ -430,6 +435,12 @@ function addTokenCell(row, entry) {
         checked.className = 'maintenance-checked';
         checked.textContent = 'Checked ' + lastCheck;
         healthTd.append(checked);
+      }
+      if (recentlyAdded(e)) {
+        const added = document.createElement('span');
+        added.className = 'recent-add';
+        added.textContent = 'Newly added';
+        healthTd.append(added);
       }
       if (recentlyUpdated(e)) {
         const recent = document.createElement('span');
