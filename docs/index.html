@@ -207,11 +207,10 @@ a { color: #1264b0; }
   <table>
     <thead>
       <tr>
-        <th>Repository</th>
+        <th>Developer Git</th>
         <th>Status</th>
         <th>Last updated</th>
-        <th>Homebrew cask</th>
-        <th>Removal token</th>
+                <th>Cask removal token</th>
         <th>Management</th>
         <th>Review</th>
       </tr>
@@ -278,7 +277,7 @@ function dateStringKey(text) {
 }
 function addLabels(tr) {
   [...tr.cells].forEach((td,i) => td.dataset.label =
-    ['Repository','Status','Last updated','Homebrew cask','Removal token','Management','Review'][i]);
+    ['Developer Git','Status','Last updated','Cask removal token','Management','Review'][i]);
 }
 
 function cell(row, text) {
@@ -441,7 +440,6 @@ function addTokenCell(row, entry) {
       tr.append(healthTd);
       const when = cell(tr, displayTime(e));
       when.title = displayTime(e) === '—' ? 'No recorded cask update' : 'Last successful cask update';
-      linkCell(tr, e.cask || '—', e.cask_url);
       addTokenCell(tr, e);
       const badgeTd = document.createElement('td');
       const badge = document.createElement('span');
