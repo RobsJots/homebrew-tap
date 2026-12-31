@@ -9,159 +9,80 @@
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <meta name="apple-mobile-web-app-title" content="Homebrew Tap">
 <style>
-:root {
-  color-scheme: light dark;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-}
-body {
-  max-width: 1250px;
-  margin: 0 auto;
-  padding: 28px 18px;
-  line-height: 1.5;
-}
-header { margin-bottom: 25px; }
-h1 {
-  margin-bottom: 4px;
-  font-size: clamp(1.5rem, 4vw, 2.4rem);
-}
-.muted { opacity: .72; }
-.controls {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin: 18px 0;
-}
-input, select, button {
-  font: inherit;
-  border: 1px solid #8887;
-  border-radius: 9px;
-  padding: 10px 12px;
-  background: transparent;
-  color: inherit;
-}
-input { flex: 1 1 260px; }
-.summary { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
-  .maintenance-checked { display:block; margin-top:4px; opacity:.72; font-size:.8rem; }
-  .summary-count { border:1px solid #8885; background:#8881; border-radius:9px; padding:8px 12px; cursor:pointer; }
-  .summary-count:hover { background:#8883; }
-  .summary-count[aria-pressed="true"] { border-color:#2677ce; box-shadow:inset 0 0 0 1px #2677ce; }
-  .summary-count:focus-visible { outline:2px solid #2677ce; outline-offset:2px; }
-  .recent-add { display:inline-block; margin-top:5px; padding:2px 7px; border:1px solid #258c58; border-radius:6px; background:#1b9c5b2a; font-size:.82rem; font-weight:750; }
-  tr.recently-added { box-shadow:inset 4px 0 #258c58; }
-  .recent-update { display:inline-block; margin-top:5px; padding:2px 7px; border:1px solid #e0a33c; border-radius:6px; background:#d889173d; font-size:.82rem; font-weight:750; }
-  tr.recently-updated { box-shadow:inset 4px 0 #e0a33c; }
-.detail { margin-top:7px; }
-.detail summary { cursor:pointer; font-weight:600; }
-.detail p { margin:6px 0; overflow-wrap:anywhere; }
-td { overflow-wrap:anywhere; }
-.panel {
-  overflow-x: auto;
-  border: 1px solid #8885;
-  border-radius: 12px;
-}
-table {
-  border-collapse: collapse;
-  width: 100%;
-  min-width: 750px;
-}
-th, td {
-  padding: 12px 14px;
-  border-bottom: 1px solid #8883;
-  text-align: left;
-  vertical-align: top;
-}
-th {
-  font-weight: 650;
-  background: #8881;
-}
-tr:last-child td { border-bottom: 0; }
-a { color: #1264b0; }
-@media (prefers-color-scheme: dark) {
-  a { color:#72b8ff; }
-  .badge.already_managed, .badge.already_available { background:#3567a066; }
-  .badge.created { background:#176e4666; }
-  .badge.failed { background:#a42c3466; }
-  .badge.manual_review, .badge.unsupported, .badge.removed { background:#a6792066; }
-  .recent-add { background:#176e4666; border-color:#59c58c; }
-  tr.recently-added { box-shadow:inset 4px 0 #59c58c; }
-  .recent-update { background:#8b5b1c88; border-color:#f1b84f; }
-  tr.recently-updated { box-shadow:inset 4px 0 #f1b84f; }
-  .summary-count[aria-pressed="true"] { border-color:#72b8ff; box-shadow:inset 0 0 0 1px #72b8ff; }
-  .summary-count:focus-visible { outline-color:#72b8ff; }
-}
-#pull-refresh { display:none; text-align:center; padding:6px 0; font-size:.85rem; opacity:.8; }
-#pull-refresh.visible { display:block; }
-@media (pointer:coarse) { #pull-refresh { touch-action:pan-y; } }
-.badge {
-  display: inline-block;
-  border-radius: 6px;
-  padding: 2px 7px;
-  background: #8882;
-  font-size: .9rem;
-  white-space: nowrap;
-}
-.created { background: #1b9c5b2a; }
-.already_available, .already_managed {
-  background: #3279dc29;
-}
-.manual_review, .unsupported, .removed {
-  background: #e5a00035;
-}
-.failed { background: #d33b4233; }
-#message { padding: 10px 0; }
-.token { white-space: nowrap; }
-.copy {
-  margin-left: 8px;
-  padding: 4px 9px;
-  cursor: pointer;
-}
-.copy:disabled {
-  cursor: default;
-  opacity: .5;
-}
-@media (max-width:740px) {
-  body { padding:16px 12px; }
-  .controls > * { width:100%; flex:1 1 100%; box-sizing:border-box; }
-  .panel { border:0; overflow:visible; }
-  table, tbody, tr, td { display:block; width:100%; box-sizing:border-box; min-width:0; }
-  thead { display:none; }
-  tr { border:1px solid #8885; border-radius:12px; padding:10px 12px; margin-bottom:12px; }
-  td { display:grid; grid-template-columns:minmax(105px,38%) minmax(0,1fr); gap:8px; padding:7px 0; border:0; }
-  td::before { content:attr(data-label); font-weight:650; opacity:.8; }
-  td:first-child { font-weight:650; }
-  .token { white-space:normal; }
-  .copy { margin:4px 0 0 8px; }
-}
-
-/* Compact, read-only automation health summary. */
-.automation {
-  display:grid;
-  grid-template-columns:repeat(2,minmax(0,1fr));
-  gap:10px;
-  margin:0 0 14px;
-}
-.automation-card {
-  min-width:0;
-  border:1px solid #8885;
-  border-radius:12px;
-  padding:11px 14px;
-  background:#8881;
-}
-.automation-card h2 { font-size:1rem; margin:0 0 5px; }
-.automation-card p { margin:3px 0; overflow-wrap:anywhere; }
-.automation-card .muted { font-size:.88rem; }
-.automation-card a { display:inline-block; margin-top:4px; }
-@media (max-width:600px) { .automation { grid-template-columns:minmax(0,1fr); } }
+:root { color-scheme: light dark; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --page:#f5f7fb; --surface:#fff; --ink:#172338; --sub:#617086; --line:#dfe6f0;
+  --accent:#2768d8; --soft:#edf4ff; --shadow:0 8px 28px rgba(21,38,67,.055);
+  --green:#138455; --orange:#ad650e; --red:#bf394b; }
+* {box-sizing:border-box}
+body { max-width:1320px; margin:auto; padding:32px 28px 64px; background:var(--page); color:var(--ink); line-height:1.45; }
+header {padding:27px 32px 29px; border:1px solid var(--line); border-radius:24px; margin-bottom:22px;
+  background:linear-gradient(125deg,var(--surface) 54%,var(--soft)); box-shadow:var(--shadow)}
+.brand {display:flex; align-items:center; gap:10px; font-size:.71rem; font-weight:800; letter-spacing:.16em; color:var(--accent)}
+.brand-mark {display:inline-block; width:34px; height:34px; background:url('icon-512.png') center/contain no-repeat; border-radius:9px}
+h1 {font-size:clamp(2rem,4vw,3.15rem); letter-spacing:-.045em; line-height:1.1; margin:13px 0 9px; font-weight:800}
+h1 span {color:var(--accent)}
+.intro {margin:0 0 12px; font-size:1.04rem; color:var(--sub)}
+.muted {color:var(--sub);font-size:.82rem}
+.automation {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px;margin:0 0 20px}
+.automation-card {background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:20px 23px;box-shadow:var(--shadow);min-width:0;position:relative}
+.automation-card:before {content:"";position:absolute;top:19px;right:20px;width:9px;height:9px;border-radius:50%;background:var(--accent);opacity:.55}
+.automation-card h2 {font-size:.82rem;text-transform:uppercase;letter-spacing:.09em;margin:0 0 11px;color:var(--sub)}
+.automation-card p {margin:6px 0;overflow-wrap:anywhere;font-size:.93rem}
+.automation-card a {display:inline-block;margin-top:9px;font-weight:650;font-size:.88rem;text-decoration:none}
+a {color:var(--accent)} a:hover {text-decoration:underline}
+.controls {display:flex;flex-wrap:wrap;gap:10px;padding:17px;background:var(--surface);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);margin:0 0 14px}
+input,select,button {font:inherit;color:var(--ink);border:1px solid var(--line);border-radius:11px;padding:11px 13px;background:var(--surface)}
+input {flex:1 1 340px;min-width:160px} input:focus,select:focus,button:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+select {min-width:150px;cursor:pointer}
+.summary {display:flex;flex-wrap:wrap;gap:9px;margin:0 0 22px}
+.summary-count {cursor:pointer;background:var(--surface);font-size:.85rem;font-weight:650;border:1px solid var(--line);border-radius:999px;padding:9px 15px;transition:background .15s,transform .15s}
+.summary-count:hover {background:var(--soft);transform:translateY(-1px)}
+.summary-count[aria-pressed="true"] {background:var(--soft);color:var(--accent);border-color:var(--accent)}
+.list-heading {display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:0 2px 13px}
+.list-heading h2 {margin:0;font-size:1.25rem;letter-spacing:-.025em}
+#message {font-size:.83rem;color:var(--sub)}
+.panel {border:0;overflow:visible}
+table,tbody {display:block;width:100%} thead {display:none}
+tr {display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1.15fr) minmax(0,1fr) minmax(0,1.2fr) minmax(0,.85fr) minmax(0,.65fr);gap:14px;align-items:center;
+  margin-bottom:12px;padding:19px 20px;background:var(--surface);border:1px solid var(--line);border-radius:17px;box-shadow:var(--shadow);transition:box-shadow .16s,transform .16s}
+tr:hover {box-shadow:0 11px 32px rgba(21,38,67,.1);transform:translateY(-1px)}
+td {display:block;min-width:0;overflow-wrap:anywhere;font-size:.9rem}
+td:before {content:attr(data-label);display:block;color:var(--sub);font-size:.68rem;letter-spacing:.075em;text-transform:uppercase;font-weight:750;margin-bottom:7px}
+td:first-child {font-weight:700;font-size:.95rem}
+td:first-child a {text-decoration:none} td:first-child a:hover {text-decoration:underline}
+.badge {display:inline-flex;align-items:center;gap:7px;padding:5px 10px;border-radius:999px;font-size:.77rem;font-weight:700;background:var(--soft);white-space:nowrap}
+.badge:before {content:"";width:7px;height:7px;border-radius:50%;background:currentColor;opacity:.8}
+.badge.created {background:color-mix(in srgb,var(--green) 11%,var(--surface));color:var(--green)}
+.badge.already_managed,.badge.already_available {background:var(--soft);color:var(--accent)}
+.badge.failed {background:color-mix(in srgb,var(--red) 11%,var(--surface));color:var(--red)}
+.badge.manual_review,.badge.unsupported,.badge.removed {background:color-mix(in srgb,var(--orange) 12%,var(--surface));color:var(--orange)}
+.maintenance-checked {display:block;color:var(--sub);font-size:.75rem;margin-top:8px}
+.recent-add,.recent-update {display:inline-flex;align-items:center;gap:7px;margin-top:8px;margin-right:5px;padding:5px 9px;border-radius:999px;font-size:.75rem;font-weight:750;white-space:nowrap}
+.recent-add {background:color-mix(in srgb,var(--green) 10%,var(--surface));color:var(--green)}
+.recent-update {background:color-mix(in srgb,var(--orange) 12%,var(--surface));color:var(--orange)}
+.recent-add:before,.recent-update:before {content:"";height:8px;width:8px;border-radius:50%;background:currentColor}
+.token code {font-size:.85rem;font-weight:650;white-space:normal;overflow-wrap:anywhere}
+.copy {padding:5px 10px;margin:5px 0 0 8px;font-size:.76rem;font-weight:700;cursor:pointer;border-radius:8px;background:var(--soft);color:var(--accent);border:0}
+.copy:hover {filter:brightness(.95)}.copy:disabled {opacity:.4;cursor:default}
+.detail {margin-top:5px}.detail summary {cursor:pointer;font-weight:700;color:var(--red);font-size:.82rem}.detail p {margin:7px 0;font-size:.82rem}
+#pull-refresh {display:none;text-align:center;padding:8px;color:var(--sub);font-size:.84rem}#pull-refresh.visible {display:block}
+@media(max-width:1100px){tr {grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;row-gap:19px}}
+@media(max-width:720px){body{padding:14px 12px 35px}header{padding:23px 20px;border-radius:19px}.automation{grid-template-columns:1fr;gap:10px}
+.controls{padding:12px;gap:9px} .controls>*{width:100%;flex:1 1 100%} .summary{gap:7px}.summary-count{padding:8px 12px}
+tr{grid-template-columns:repeat(2,minmax(0,1fr));padding:17px 16px;gap:17px 12px}td:first-child{grid-column:1/-1}
+.list-heading{margin-top:8px} }
+@media(max-width:410px){tr{grid-template-columns:1fr}td:first-child{grid-column:auto}}
+@media(prefers-color-scheme:dark){:root{--page:#0d1420;--surface:#172233;--ink:#edf3fd;--sub:#a6b5ca;--line:#2b3a50;--accent:#84b5ff;--soft:#223856;--shadow:0 8px 28px rgba(0,0,0,.16);--green:#68d8a0;--orange:#f7bd6b;--red:#ff8793}}
+@media(prefers-reduced-motion:reduce){tr,.summary-count{transition:none}tr:hover,.summary-count:hover{transform:none}}
 </style>
 </head>
 <body>
 
 <header>
-  <h1>Homebrew Onboarding</h1>
-  <div class="muted">
-    Read-only results from this repository ·
-    Times shown in US Eastern, 24-hour format
-  </div>
+  <div class="brand"><span class="brand-mark" aria-hidden="true"></span><span>ROBSJOTS / HOMEBREW TAP</span></div>
+  <h1>Homebrew <span>Onboarding</span></h1>
+  <p class="intro">Your tap at a glance. Releases, maintenance health, and onboarding outcomes in one place.</p>
+  <div class="muted">Read-only results from this repository · Times shown in US Eastern, 24-hour format</div>
 </header>
 <div id="pull-refresh" role="status" aria-live="polite"></div>
 
@@ -205,7 +126,7 @@ a { color: #1264b0; }
 </div>
 
 <div id="summary" class="summary" aria-label="Outcome summary"></div>
-<div id="message" role="status">Loading results…</div>
+<div class="list-heading"><h2>Applications</h2><div id="message" role="status">Loading results…</div></div>
 
 <div class="panel">
   <table>
@@ -251,34 +172,30 @@ const maintenanceLabel = e => {
   const state = e.maintenance?.status;
   return ({current:'Current', updated:'Current', failed:'Failed', pending:'Pending audit'})[state] || 'Not yet checked';
 };
-  // Creation and successful updates are distinct events. Routine checks never
-  // influence recency, highlights, or default sorting.
-  const createdTime = e => e.created_at ||
-    (e.status === 'created' ? e.checked_at : '') || '';
-  const updatedTime = e => e.maintenance?.last_updated_at || e.updated_at || '';
-  function dateStringKey(text) {
-    const m = String(text || '').match(/^(\d\d)\/(\d\d)\/(\d{4}) (\d{4})$/);
-    return m ? `${m[3]}${m[1]}${m[2]}${m[4]}` : '';
-  }
-  const meaningfulTime = e => [createdTime(e), updatedTime(e)]
-    .filter(dateStringKey).sort((a,b) =>
-      dateStringKey(b).localeCompare(dateStringKey(a)))[0] || '';
-  // Compare against Eastern wall time, matching the existing stored format.
-  function ageDays(text) {
-    const m = String(text || '').match(/^(\d\d)\/(\d\d)\/(\d{4}) (\d{2})(\d{2})$/);
-    if (!m) return Infinity;
-    const then = Date.UTC(+m[3], +m[1]-1, +m[2], +m[4], +m[5]);
-    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
-      timeZone:'America/New_York', year:'numeric', month:'2-digit', day:'2-digit',
-      hour:'2-digit', minute:'2-digit', hourCycle:'h23'
-    }).formatToParts(new Date()).map(p => [p.type,p.value]));
-    const now = Date.UTC(+parts.year, +parts.month-1, +parts.day, +parts.hour, +parts.minute);
-    return (now - then) / 86400000;
-  }
-  const withinThreeDays = text => ageDays(text) >= 0 && ageDays(text) < 3;
-  const recentlyAdded = e => e.managed && withinThreeDays(createdTime(e));
-  const recentlyUpdated = e => e.managed && withinThreeDays(updatedTime(e));
-  const recentlyChanged = e => recentlyAdded(e) || recentlyUpdated(e);
+// Meaningful changes are onboarding and successful cask updates, never routine checks.
+const createdTime = e => e.created_at || (e.status === 'created' ? e.checked_at : '') || '';
+const updatedTime = e => e.maintenance?.last_updated_at || e.updated_at || '';
+function dateStringKey(text) {
+  const m = String(text || '').match(/^(\d\d)\/(\d\d)\/(\d{4}) (\d{4})$/);
+  return m ? `${m[3]}${m[1]}${m[2]}${m[4]}` : '';
+}
+const meaningfulTime = e => [createdTime(e), updatedTime(e)].filter(dateStringKey)
+  .sort((a,b) => dateStringKey(b).localeCompare(dateStringKey(a)))[0] || '';
+function ageDays(text) {
+  const m = String(text || '').match(/^(\d\d)\/(\d\d)\/(\d{4}) (\d{2})(\d{2})$/);
+  if (!m) return Infinity;
+  const then = Date.UTC(+m[3], +m[1]-1, +m[2], +m[4], +m[5]);
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone:'America/New_York', year:'numeric', month:'2-digit', day:'2-digit',
+    hour:'2-digit', minute:'2-digit', hourCycle:'h23'
+  }).formatToParts(new Date()).map(p => [p.type,p.value]));
+  const now = Date.UTC(+parts.year, +parts.month-1, +parts.day, +parts.hour, +parts.minute);
+  return (now - then) / 86400000;
+}
+const withinThreeDays = text => ageDays(text) >= 0 && ageDays(text) < 3;
+const recentlyAdded = e => e.managed && withinThreeDays(createdTime(e));
+const recentlyUpdated = e => e.managed && withinThreeDays(updatedTime(e));
+const recentlyChanged = e => recentlyAdded(e) || recentlyUpdated(e);
 const needsAttention = e => ['failed','pending'].includes(e.maintenance?.status) ||
   (!e.managed && ['manual_review','failed','unsupported'].includes(e.status));
 const isMyTap = e => e.managed ||
@@ -402,8 +319,8 @@ function addTokenCell(row, entry) {
         if (priority) return priority;
         const recent = Number(recentlyChanged(b)) - Number(recentlyChanged(a));
         if (recent) return recent;
-        const byChange = dateStringKey(meaningfulTime(b)).localeCompare(dateStringKey(meaningfulTime(a)));
-        return byChange || String(a.repository || '').localeCompare(String(b.repository || ''));
+        const changed = dateStringKey(meaningfulTime(b)).localeCompare(dateStringKey(meaningfulTime(a)));
+        return changed || String(a.repository || '').localeCompare(String(b.repository || ''));
       }
       if (sort === 'checked_at' || sort === 'oldest') {
         const cmp = dateStringKey(meaningfulTime(a)).localeCompare(dateStringKey(meaningfulTime(b)));
