@@ -8,7 +8,9 @@
 <link rel="icon" type="image/png" sizes="512x512" href="icon-512.png">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <meta name="apple-mobile-web-app-title" content="Homebrew Tap">
+<!-- STYLES: layout, colors, responsiveness -->
 <style>
+/* THEME: colors and design tokens */
 :root { color-scheme: light dark; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --page:#f5f7fb; --surface:#fff; --ink:#172338; --sub:#617086; --line:#dfe6f0;
   --accent:#2768d8; --soft:#edf4ff; --shadow:0 8px 28px rgba(21,38,67,.055);
@@ -23,13 +25,17 @@ h1 {font-size:clamp(2rem,4vw,3.15rem); letter-spacing:-.045em; line-height:1.1; 
 h1 span {color:var(--accent)}
 .intro {margin:0 0 12px; font-size:1.04rem; color:var(--sub)}
 .muted {color:var(--sub);font-size:.82rem}
+/* AUTOMATION STATUS CARDS */
 .automation {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px;margin:0 0 20px}
 .automation-card {background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:20px 23px;box-shadow:var(--shadow);min-width:0;position:relative}
 .automation-card:before {content:"";position:absolute;top:19px;right:20px;width:9px;height:9px;border-radius:50%;background:var(--accent);opacity:.55}
 .automation-card h2 {font-size:.82rem;text-transform:uppercase;letter-spacing:.09em;margin:0 0 11px;color:var(--sub)}
 .automation-card p {margin:6px 0;overflow-wrap:anywhere;font-size:.93rem}
 .automation-card a {display:inline-block;margin-top:9px;font-weight:650;font-size:.88rem;text-decoration:none}
+/* Keep unresolved automation links hidden, even with the display rule above. */
+.automation-card a[hidden] {display:none}
 a {color:var(--accent)} a:hover {text-decoration:underline}
+/* SEARCH, FILTERS, AND SUMMARY CONTROLS */
 .controls {display:flex;flex-wrap:wrap;gap:10px;padding:17px;background:var(--surface);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);margin:0 0 14px}
 input,select,button {font:inherit;color:var(--ink);border:1px solid var(--line);border-radius:11px;padding:11px 13px;background:var(--surface)}
 input {flex:1 1 340px;min-width:160px} input:focus,select:focus,button:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
@@ -43,6 +49,7 @@ select {min-width:150px;cursor:pointer}
 #message {font-size:.83rem;color:var(--sub)}
 .panel {border:0;overflow:visible}
 table,tbody {display:block;width:100%} thead {display:none}
+/* APPLICATION RESULT CARDS */
 tr {display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1.15fr) minmax(0,1fr) minmax(0,1.2fr) minmax(0,.85fr) minmax(0,.65fr);gap:14px;align-items:center;
   margin-bottom:12px;padding:19px 20px;background:var(--surface);border:1px solid var(--line);border-radius:17px;box-shadow:var(--shadow);transition:box-shadow .16s,transform .16s}
 tr:hover {box-shadow:0 11px 32px rgba(21,38,67,.1);transform:translateY(-1px)}
@@ -66,6 +73,7 @@ td:first-child a {text-decoration:none} td:first-child a:hover {text-decoration:
 .copy:hover {filter:brightness(.95)}.copy:disabled {opacity:.4;cursor:default}
 .detail {margin-top:5px}.detail summary {cursor:pointer;font-weight:700;color:var(--red);font-size:.82rem}.detail p {margin:7px 0;font-size:.82rem}
 #pull-refresh {display:none;text-align:center;padding:8px;color:var(--sub);font-size:.84rem}#pull-refresh.visible {display:block}
+/* RESPONSIVE LAYOUT AND SYSTEM PREFERENCES */
 @media(max-width:1100px){tr {grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;row-gap:19px}}
 @media(max-width:720px){body{padding:14px 12px 35px}header{padding:23px 20px;border-radius:19px}.automation{grid-template-columns:1fr;gap:10px}
 .controls{padding:12px;gap:9px} .controls>*{width:100%;flex:1 1 100%} .summary{gap:7px}.summary-count{padding:8px 12px}
@@ -78,6 +86,7 @@ tr{grid-template-columns:repeat(2,minmax(0,1fr));padding:17px 16px;gap:17px 12px
 </head>
 <body>
 
+<!-- PAGE HEADER -->
 <header>
   <div class="brand"><span class="brand-mark" aria-hidden="true"></span><span>ROBSJOTS / HOMEBREW TAP</span></div>
   <h1>Homebrew <span>Onboarding</span></h1>
@@ -86,6 +95,7 @@ tr{grid-template-columns:repeat(2,minmax(0,1fr));padding:17px 16px;gap:17px 12px
 </header>
 <div id="pull-refresh" role="status" aria-live="polite"></div>
 
+<!-- AUTOMATION: CASK MAINTENANCE AND SPARKLE CLI -->
 <section class="automation" aria-label="Automation status">
   <div class="automation-card">
     <h2>Cask maintenance</h2>
@@ -100,6 +110,7 @@ tr{grid-template-columns:repeat(2,minmax(0,1fr));padding:17px 16px;gap:17px 12px
     <a id="sparkle-link" hidden rel="noopener noreferrer">View published release</a>
   </div>
 </section>
+<!-- APPLICATION SEARCH AND FILTERS -->
 <div class="controls">
   <input
     id="search"
@@ -125,9 +136,11 @@ tr{grid-template-columns:repeat(2,minmax(0,1fr));padding:17px 16px;gap:17px 12px
   </select>
 </div>
 
+<!-- SUMMARY COUNTERS -->
 <div id="summary" class="summary" aria-label="Outcome summary"></div>
 <div class="list-heading"><h2>Applications</h2><div id="message" role="status">Loading results…</div></div>
 
+<!-- APPLICATION RESULTS TABLE -->
 <div class="panel">
   <table>
     <thead>
@@ -146,6 +159,7 @@ tr{grid-template-columns:repeat(2,minmax(0,1fr));padding:17px 16px;gap:17px 12px
 
 <script>
 'use strict';
+// CONFIGURATION AND SHARED STATE
 
 const $ = id => document.getElementById(id);
 
@@ -181,6 +195,7 @@ function dateStringKey(text) {
 }
 const meaningfulTime = e => [createdTime(e), updatedTime(e)].filter(dateStringKey)
   .sort((a,b) => dateStringKey(b).localeCompare(dateStringKey(a)))[0] || '';
+// DATE HELPERS AND RECENT ACTIVITY
 function ageDays(text) {
   const m = String(text || '').match(/^(\d\d)\/(\d\d)\/(\d{4}) (\d{2})(\d{2})$/);
   if (!m) return Infinity;
@@ -200,6 +215,7 @@ const needsAttention = e => ['failed','pending'].includes(e.maintenance?.status)
   (!e.managed && ['manual_review','failed','unsupported'].includes(e.status));
 const isMyTap = e => e.managed ||
   (!e.managed && ['manual_review','failed','unsupported'].includes(e.status));
+// APPLICATION ROW HELPERS
 function addLabels(tr) {
   [...tr.cells].forEach((td,i) => td.dataset.label =
     ['Developer Git','Status','Last updated','Cask removal token','Management','Review'][i]);
@@ -300,7 +316,8 @@ function addTokenCell(row, entry) {
   row.append(td);
 }
 
-  function render() {
+  // APPLICATION FILTERING, SORTING, AND RENDERING
+function render() {
     const term = $('search').value.toLowerCase().trim();
     const view = $('status').value;
     const sort = $('sort').value;
@@ -407,7 +424,8 @@ function addTokenCell(row, entry) {
     }
     $('message').textContent = `${filtered.length} of ${entries.length} results`;
   }
-  function buildSummary() {
+  // SUMMARY FILTER BUTTONS
+function buildSummary() {
     const counts = [
       ['Managed','managed', entries.filter(e => e.managed).length],
       ['Needs attention','attention_only', entries.filter(e => isMyTap(e) && needsAttention(e)).length],
@@ -436,7 +454,8 @@ function addTokenCell(row, entry) {
       button.setAttribute('aria-pressed', String(button.dataset.view === $('status').value));
     }
   }
-  async function attachIssues() {
+  // OPTIONAL GITHUB ISSUE LINKS
+async function attachIssues() {
     // Public read-only API. An unavailable API must not hide dashboard data.
     try {
       const url = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repository)}/issues?state=all&per_page=100`;
@@ -454,6 +473,7 @@ function addTokenCell(row, entry) {
       render();
     } catch { /* Dashboard remains usable without GitHub Issues API. */ }
   }
+// DASHBOARD JSON LOADING WITH API FALLBACK
 async function readJson(filename) {
   // Try raw GitHub first, then GitHub's Contents API.
   const urls = [
@@ -531,6 +551,7 @@ async function readJson(filename) {
   );
 }
 
+// MERGE ONBOARDING RESULTS AND MANAGED CASK REGISTRY
 async function load() {
   try {
     if (!owner || !repository) {
@@ -667,6 +688,7 @@ for (const id of ['search', 'status', 'sort']) {
 
 // All information is read-only. A successful check is a completed "maintain"
 // job, not merely a successful publication-test workflow.
+// GITHUB ACTIONS AND RELEASE STATUS
 const githubRepoApi = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repository)}`;
 const easternTime = new Intl.DateTimeFormat('en-US', {
   timeZone:'America/New_York', month:'2-digit', day:'2-digit', year:'numeric',
@@ -692,11 +714,12 @@ async function githubJson(route) {
 }
 function setLink(id, url) {
   const a = $(id);
-  if (typeof url === 'string' && url.startsWith(`https://github.com/${owner}/${repository}/`)) {
+  if (typeof url === 'string' && url.toLowerCase().startsWith(`https://github.com/${owner}/${repository}/`.toLowerCase())) {
     a.href = url;
     a.hidden = false;
   }
 }
+// CASK MAINTENANCE: CONFIRMED SUCCESSFUL JOB
 async function loadCaskCheck() {
   try {
     const result = await githubJson('/actions/workflows/maintain-casks.yml/runs?status=success&per_page=20');
@@ -728,6 +751,7 @@ async function loadCaskCheck() {
     $('cask-health').textContent = 'Could not verify GitHub Actions history.';
   }
 }
+// SPARKLE CLI: LAST CHECK AND LATEST PUBLISHED RELEASE
 async function loadSparkleStatus() {
   const [runs, releases] = await Promise.allSettled([
     githubJson('/actions/workflows/build-sparkle-cli.yml/runs?status=success&per_page=10'),
@@ -736,10 +760,10 @@ async function loadSparkleStatus() {
   if (runs.status === 'fulfilled' && Array.isArray(runs.value.workflow_runs)) {
     const latest = runs.value.workflow_runs.find(r => r.conclusion === 'success');
     $('sparkle-build').textContent = latest
-      ? 'Last successful build: ' + formatEastern(latest.updated_at)
-      : 'Last successful build: Not found';
+      ? 'Last checked: ' + formatEastern(latest.updated_at)
+      : 'Last checked: Not found';
   } else {
-    $('sparkle-build').textContent = 'Last successful build: Unavailable';
+    $('sparkle-build').textContent = 'Last checked: Unavailable';
   }
   if (releases.status === 'fulfilled' && Array.isArray(releases.value)) {
     const found = releases.value.filter(r =>
@@ -755,10 +779,11 @@ async function loadSparkleStatus() {
     $('sparkle-release').textContent = 'Published release: Unavailable';
   }
 }
+// AUTOMATION STATUS INITIALIZATION
 function loadAutomation() {
   if (!owner || !repository) {
     $('cask-check').textContent = 'Last successful check: Unavailable';
-    $('sparkle-build').textContent = 'Last successful build: Unavailable';
+    $('sparkle-build').textContent = 'Last checked: Unavailable';
     $('sparkle-release').textContent = 'Published release: Unavailable';
     return;
   }
@@ -768,6 +793,7 @@ function loadAutomation() {
 
 // Reload the complete dashboard, including newly deployed HTML, CSS and JavaScript.
 // A changing query parameter requests a fresh document without adding history entries.
+// FULL-PAGE REFRESH AND LIFECYCLE HANDLING
 let refreshInProgress = false;
 function refreshDashboard() {
   if (refreshInProgress) return;
@@ -794,6 +820,7 @@ window.addEventListener('pageshow', event => {
 });
 
 // Touch-only pull to refresh, activated only when the page is at the top.
+// TOUCH PULL-TO-REFRESH
 let pullStart = null;
 let pullDistance = 0;
 document.addEventListener('touchstart', event => {
