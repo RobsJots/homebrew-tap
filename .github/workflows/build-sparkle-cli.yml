@@ -88,6 +88,26 @@ jobs:
           ditto -x -k output/sparkle-cli.zip "$RUNNER_TEMP/verify"
           test -x "$RUNNER_TEMP/verify/sparkle.app/Contents/MacOS/sparkle"
           /usr/bin/codesign --verify --deep --strict --verbose=2 "$RUNNER_TEMP/verify/sparkle.app"
+      - name: Prepare official Sparkle release notes
+        if: steps.version.outputs.build == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Fetch the release body for the exact tag used for this build.
+          gh api "repos/sparkle-project/Sparkle/releases/tags/$TAG" --jq '.body // ""' > "$RUNNER_TEMP/sparkle-upstream-notes.md"
+          {
+            printf '**Note:** These are the official Sparkle v%s release notes. Some changes may not apply to this standalone CLI build.\n\n' "$TAG"
+            printf 'Compiled from the official Sparkle %s source. Ad-hoc signed build.\n\n' "$TAG"
+            printf '%s\n\n' '---'
+            if test -s "$RUNNER_TEMP/sparkle-upstream-notes.md"; then
+              cat "$RUNNER_TEMP/sparkle-upstream-notes.md"
+            else
+              printf 'No upstream release notes were provided for this version.\n'
+            fi
+          } > "$RUNNER_TEMP/sparkle-release-notes.md"
       - name: Publish persistent CLI release
         if: steps.version.outputs.build == 'true'
         env:
@@ -98,5 +118,5 @@ jobs:
           set -euo pipefail
           gh release create "sparkle-cli-$TAG" output/sparkle-cli.zip output/sparkle-cli.zip.sha256 \
             --repo "$GITHUB_REPOSITORY" --title "Sparkle CLI $TAG" \
-            --notes "Compiled from sparkle-project/Sparkle tag $TAG on GitHub Actions. Ad-hoc signed build." \
+            --notes-file "$RUNNER_TEMP/sparkle-release-notes.md" \
             --latest=false
