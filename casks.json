@@ -51,18 +51,5 @@
     "min_bytes": 1000000,
     "max_bytes": 1000000000,
     "archive_type": "dmg"
-  },
-  {
-    "token": "desktoprug",
-    "repository": "t42ji2ji/desktop-rug",
-    "asset_regex": "DesktopRug\\.dmg",
-    "app": "DesktopRug.app",
-    "bundle_id": "app.dorara.desktoprug",
-    "architectures": [
-      "arm64"
-    ],
-    "min_bytes": 1000000,
-    "max_bytes": 1000000000,
-    "archive_type": "dmg"
   }
 ]

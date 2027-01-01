@@ -77,12 +77,12 @@
   },
   {
     "repository": "t42ji2ji/desktop-rug",
-    "status": "created",
+    "status": "removed",
     "provider": "personal_tap",
     "cask": "desktoprug",
     "cask_url": null,
-    "message": "New cask generated and awaiting workflow publication.",
-    "checked_at": "12/31/2026 0937",
+    "message": "Removed from personal tap; installed applications unaffected.",
+    "checked_at": "01/01/2027 1013",
     "timezone": "America/New_York",
     "created_at": "12/31/2026 0937",
     "maintenance": {
