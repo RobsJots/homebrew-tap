@@ -195,7 +195,7 @@ const updatedTime = e => e.maintenance?.last_updated_at || e.updated_at || '';
     if (!m) return text || '—';
     const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
     const month = months[Number(m[1]) - 1];
-    return month ? `${m[4]}:${m[5]} ${m[2]} ${month} ${m[3]}` : text;
+    return month ? `${m[4]}:${m[5]} ${Number(m[2])}-${month}-${m[3].slice(-2)}` : text;
   }
   function dateStringKey(text) {
   const m = String(text || '').match(/^(\d\d)\/(\d\d)\/(\d{4}) (\d{4})$/);
@@ -706,7 +706,7 @@ function formatEastern(value) {
   const date = new Date(value);
   if (!value || !Number.isFinite(date.getTime())) return 'Unavailable';
   const parts = Object.fromEntries(easternTime.formatToParts(date).map(p => [p.type,p.value]));
-  return `${parts.hour}:${parts.minute} ${parts.day} ${parts.month} ${parts.year}`;
+  return `${parts.hour}:${parts.minute} ${Number(parts.day)}-${parts.month}-${parts.year.slice(-2)}`;
 }
 async function githubJson(route) {
   const controller = new AbortController();
