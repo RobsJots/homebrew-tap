@@ -180,7 +180,7 @@ const labels = {created:'Created', already_available:'Official cask available',
   unsupported:'Unsupported', removed:'Removed'};
 const statusLabel = s => labels[s] || String(s || 'Unknown').replaceAll('_',' ');
 const isProblem = e => ['manual_review','failed','unsupported'].includes(e.status);
-const displayTime = e => e.maintenance?.last_updated_at || e.updated_at || '—';
+const displayTime = e => formatStoredTime(e.maintenance?.last_updated_at || e.updated_at || '—');
 const maintenanceLabel = e => {
   if (!e.managed) return '—';
   const state = e.maintenance?.status;
@@ -189,7 +189,15 @@ const maintenanceLabel = e => {
 // Meaningful changes are onboarding and successful cask updates, never routine checks.
 const createdTime = e => e.created_at || (e.status === 'created' ? e.checked_at : '') || '';
 const updatedTime = e => e.maintenance?.last_updated_at || e.updated_at || '';
-function dateStringKey(text) {
+  // Internal timestamps stay unchanged for sorting and recent-change calculations.
+  function formatStoredTime(text) {
+    const m = String(text || '').match(/^(\d{2})\/(\d{2})\/(\d{4}) (\d{2})(\d{2})$/);
+    if (!m) return text || '—';
+    const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    const month = months[Number(m[1]) - 1];
+    return month ? `${m[4]}:${m[5]} ${m[2]} ${month} ${m[3]}` : text;
+  }
+  function dateStringKey(text) {
   const m = String(text || '').match(/^(\d\d)\/(\d\d)\/(\d{4}) (\d{4})$/);
   return m ? `${m[3]}${m[1]}${m[2]}${m[4]}` : '';
 }
@@ -364,10 +372,10 @@ function render() {
       healthTd.append(health);
       const lastCheck = e.maintenance?.last_checked_at;
       if (lastCheck) {
-        health.title = 'Last successful check: ' + lastCheck;
+        health.title = 'Last checked: ' + formatStoredTime(lastCheck);
         const checked = document.createElement('small');
         checked.className = 'maintenance-checked';
-        checked.textContent = 'Checked ' + lastCheck;
+        checked.textContent = 'Checked ' + formatStoredTime(lastCheck);
         healthTd.append(checked);
       }
       if (recentlyAdded(e)) {
@@ -691,14 +699,14 @@ for (const id of ['search', 'status', 'sort']) {
 // GITHUB ACTIONS AND RELEASE STATUS
 const githubRepoApi = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repository)}`;
 const easternTime = new Intl.DateTimeFormat('en-US', {
-  timeZone:'America/New_York', month:'2-digit', day:'2-digit', year:'numeric',
+  timeZone:'America/New_York', month:'short', day:'2-digit', year:'numeric',
   hour:'2-digit', minute:'2-digit', hourCycle:'h23'
 });
 function formatEastern(value) {
   const date = new Date(value);
   if (!value || !Number.isFinite(date.getTime())) return 'Unavailable';
   const parts = Object.fromEntries(easternTime.formatToParts(date).map(p => [p.type,p.value]));
-  return `${parts.month}/${parts.day}/${parts.year} ${parts.hour}${parts.minute}`;
+  return `${parts.hour}:${parts.minute} ${parts.day} ${parts.month} ${parts.year}`;
 }
 async function githubJson(route) {
   const controller = new AbortController();
@@ -720,37 +728,51 @@ function setLink(id, url) {
   }
 }
 // CASK MAINTENANCE: CONFIRMED SUCCESSFUL JOB
-async function loadCaskCheck() {
-  try {
-    const result = await githubJson('/actions/workflows/maintain-casks.yml/runs?status=success&per_page=20');
-    if (!Array.isArray(result.workflow_runs)) throw Error('Unexpected workflow response');
-    let last = null;
-    for (const run of result.workflow_runs) {
-      if (run.conclusion !== 'success' || !Number.isSafeInteger(run.id)) continue;
-      // A publication-test run can succeed without checking normal maintenance.
-      // Confirm the actual maintenance job ran successfully.
-      const detail = await githubJson(`/actions/runs/${run.id}/jobs?per_page=100`);
-      const job = Array.isArray(detail.jobs) && detail.jobs.find(j =>
-        (j.name === 'maintain' || j.name.endsWith(' / maintain')) && j.conclusion === 'success');
-      if (job) { last = {run,job}; break; }
+  async function loadCaskCheck() {
+    // Compare the last confirmed maintenance job with the last successful monitor job.
+    // An unsuccessful or skipped workflow is never reported as a completed check.
+    const [maintenance, monitor] = await Promise.allSettled([
+      githubJson('/actions/workflows/maintain-casks.yml/runs?status=success&per_page=20'),
+      githubJson('/actions/workflows/monitor-releases.yml/runs?status=success&per_page=20')
+    ]);
+    const candidates = [];
+    if (maintenance.status === 'fulfilled' && Array.isArray(maintenance.value.workflow_runs)) {
+      try {
+        for (const run of maintenance.value.workflow_runs) {
+          if (run.conclusion !== 'success' || !Number.isSafeInteger(run.id)) continue;
+          // Publication-only runs do not count as cask maintenance checks.
+          const detail = await githubJson(`/actions/runs/${run.id}/jobs?per_page=100`);
+          const job = Array.isArray(detail.jobs) && detail.jobs.find(j =>
+            (j.name === 'maintain' || j.name.endsWith(' / maintain')) && j.conclusion === 'success');
+          if (job && Number.isFinite(Date.parse(job.completed_at))) {
+            candidates.push({when:job.completed_at, run, source:'maintenance'});
+            break;
+          }
+        }
+      } catch { /* Monitor history may still provide a valid check. */ }
     }
-    if (!last) {
-      $('cask-check').textContent = 'Last successful check: Not found';
-      $('cask-health').textContent = 'No confirmed maintenance job in recent successful runs.';
+    if (monitor.status === 'fulfilled' && Array.isArray(monitor.value.workflow_runs)) {
+      const run = monitor.value.workflow_runs.find(r => r.conclusion === 'success' &&
+        Number.isFinite(Date.parse(r.updated_at)));
+      if (run) candidates.push({when:run.updated_at, run, source:'monitor'});
+    }
+    candidates.sort((a,b) => Date.parse(b.when) - Date.parse(a.when));
+    const latest = candidates[0];
+    if (!latest) {
+      $('cask-check').textContent = 'Last checked: ' +
+        (maintenance.status === 'rejected' && monitor.status === 'rejected' ? 'Unavailable' : 'Not found');
+      $('cask-health').textContent = 'No confirmed successful check in available workflow history.';
       return;
     }
-    const completed = last.job.completed_at;
-    $('cask-check').textContent = 'Last successful check: ' + formatEastern(completed);
-    const age = Date.now() - Date.parse(completed);
+    $('cask-check').textContent = 'Last checked: ' + formatEastern(latest.when);
+    const age = Date.now() - Date.parse(latest.when);
     $('cask-health').textContent = Number.isFinite(age) && age > 36 * 60 * 60 * 1000
-      ? 'Overdue for a daily check; GitHub schedules can be delayed or skipped.'
-      : 'Completed successfully (including when no updates were needed).';
-    setLink('cask-run', last.run.html_url);
-  } catch {
-    $('cask-check').textContent = 'Last successful check: Unavailable';
-    $('cask-health').textContent = 'Could not verify GitHub Actions history.';
+      ? 'Latest check is overdue; GitHub schedules can be delayed or skipped.'
+      : latest.source === 'monitor'
+        ? 'Upstream release monitoring completed successfully.'
+        : 'Cask maintenance completed successfully (including when no updates were needed).';
+    setLink('cask-run', latest.run.html_url);
   }
-}
 // SPARKLE CLI: LAST CHECK AND LATEST PUBLISHED RELEASE
 async function loadSparkleStatus() {
   const [runs, releases] = await Promise.allSettled([
@@ -782,7 +804,7 @@ async function loadSparkleStatus() {
 // AUTOMATION STATUS INITIALIZATION
 function loadAutomation() {
   if (!owner || !repository) {
-    $('cask-check').textContent = 'Last successful check: Unavailable';
+    $('cask-check').textContent = 'Last checked: Unavailable';
     $('sparkle-build').textContent = 'Last checked: Unavailable';
     $('sparkle-release').textContent = 'Published release: Unavailable';
     return;
