@@ -190,12 +190,22 @@ const maintenanceLabel = e => {
 const createdTime = e => e.created_at || (e.status === 'created' ? e.checked_at : '') || '';
 const updatedTime = e => e.maintenance?.last_updated_at || e.updated_at || '';
   // Internal timestamps stay unchanged for sorting and recent-change calculations.
-  function formatStoredTime(text) {
+  // Relative labels use Eastern calendar days, not elapsed 24-hour intervals.
+function relativeDateLabel(year, month, day, fallback) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone:'America/New_York', year:'numeric', month:'2-digit', day:'2-digit'
+  }).formatToParts(new Date()).map(part => [part.type, part.value]));
+  const today = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day));
+  const target = Date.UTC(Number(year), Number(month) - 1, Number(day));
+  const difference = Math.round((today - target) / 86400000);
+  return difference === 0 ? 'Today' : difference === 1 ? 'Yesterday' : fallback;
+}
+function formatStoredTime(text) {
     const m = String(text || '').match(/^(\d{2})\/(\d{2})\/(\d{4}) (\d{2})(\d{2})$/);
     if (!m) return text || '—';
     const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
     const month = months[Number(m[1]) - 1];
-    return month ? `${m[4]}:${m[5]} ${Number(m[2])}-${month}-${m[3].slice(-2)}` : text;
+    return month ? `${m[4]}:${m[5]} (${relativeDateLabel(m[3], m[1], m[2], `${Number(m[2])}-${month}-${m[3].slice(-2)}`)})` : text;
   }
   function dateStringKey(text) {
   const m = String(text || '').match(/^(\d\d)\/(\d\d)\/(\d{4}) (\d{4})$/);
@@ -706,7 +716,8 @@ function formatEastern(value) {
   const date = new Date(value);
   if (!value || !Number.isFinite(date.getTime())) return 'Unavailable';
   const parts = Object.fromEntries(easternTime.formatToParts(date).map(p => [p.type,p.value]));
-  return `${parts.hour}:${parts.minute} ${Number(parts.day)}-${parts.month}-${parts.year.slice(-2)}`;
+  const dateParts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {timeZone:'America/New_York',month:'2-digit'}).formatToParts(date).map(p => [p.type,p.value]));
+  return `${parts.hour}:${parts.minute} (${relativeDateLabel(parts.year, dateParts.month, parts.day, `${Number(parts.day)}-${parts.month}-${parts.year.slice(-2)}`)})`;
 }
 async function githubJson(route) {
   const controller = new AbortController();
