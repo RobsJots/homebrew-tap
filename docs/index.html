@@ -770,9 +770,11 @@ function setLink(id, url) {
     candidates.sort((a,b) => Date.parse(b.when) - Date.parse(a.when));
     const latest = candidates[0];
     if (!latest) {
-      $('cask-check').textContent = 'Last checked: ' +
-        (maintenance.status === 'rejected' && monitor.status === 'rejected' ? 'Unavailable' : 'Not found');
-      $('cask-health').textContent = 'No confirmed successful check in available workflow history.';
+      const historyUnavailable = maintenance.status === 'rejected' && monitor.status === 'rejected';
+      $('cask-check').textContent = 'Last checked: ' + (historyUnavailable ? 'Unavailable' : '>2 months');
+      $('cask-health').textContent = historyUnavailable
+        ? 'Could not verify GitHub Actions history.'
+        : 'No successful check remains in available workflow history.';
       return;
     }
     $('cask-check').textContent = 'Last checked: ' + formatEastern(latest.when);
@@ -794,7 +796,7 @@ async function loadSparkleStatus() {
     const latest = runs.value.workflow_runs.find(r => r.conclusion === 'success');
     $('sparkle-build').textContent = latest
       ? 'Last checked: ' + formatEastern(latest.updated_at)
-      : 'Last checked: Not found';
+      : 'Last checked: >2 months';
   } else {
     $('sparkle-build').textContent = 'Last checked: Unavailable';
   }
