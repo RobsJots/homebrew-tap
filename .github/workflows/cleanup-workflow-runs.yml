@@ -1,0 +1,85 @@
+name: Clean up workflow runs
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '11 8 * * *'
+permissions:
+  actions: write
+  contents: read
+concurrency:
+  group: cleanup-workflow-runs
+  cancel-in-progress: false
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Preserve latest successful runs and remove older completed history
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYCODE'
+          import json
+          import os
+          import subprocess
+          import time
+          from collections import defaultdict
+
+          repo = os.environ['GITHUB_REPOSITORY']
+          current = int(os.environ['GITHUB_RUN_ID'])
+
+          def api(path, method='GET'):
+              cmd = ['gh', 'api', '--method', method, f'repos/{repo}/{path}']
+              result = subprocess.run(cmd, text=True, capture_output=True, check=True)
+              return json.loads(result.stdout) if result.stdout.strip() else None
+
+          # Paginate before deleting, avoiding shifting pages while enumerating.
+          runs = []
+          page = 1
+          while True:
+              response = api(f'actions/runs?per_page=100&page={page}')
+              batch = response.get('workflow_runs', [])
+              runs.extend(batch)
+              if len(batch) < 100:
+                  break
+              page += 1
+
+          by_workflow = defaultdict(list)
+          for run in runs:
+              by_workflow[run['workflow_id']].append(run)
+
+          keep = {current}
+          for workflow_runs in by_workflow.values():
+              successful = [r for r in workflow_runs if r.get('conclusion') == 'success']
+              if successful:
+                  latest = max(successful, key=lambda r: (r.get('updated_at') or '', r['id']))
+                  keep.add(latest['id'])
+
+          # A successful maintenance workflow can skip its actual maintain job.
+          # Preserve the newest run whose maintain job really completed successfully.
+          for run in sorted(runs, key=lambda r: r.get('updated_at') or '', reverse=True):
+              if run.get('name') != 'Maintain custom casks' or run.get('conclusion') != 'success':
+                  continue
+              jobs = api(f"actions/runs/{run['id']}/jobs?per_page=100").get('jobs', [])
+              if any((j.get('name') == 'maintain' or j.get('name', '').endswith(' / maintain'))
+                     and j.get('conclusion') == 'success' for j in jobs):
+                  keep.add(run['id'])
+                  break
+
+          deletable = [r for r in runs if r['id'] not in keep and r.get('status') == 'completed']
+          print(f'Found {len(runs)} runs; preserving {len(keep)} IDs; deleting {len(deletable)} completed runs.')
+          errors = []
+          for run in deletable:
+              try:
+                  api(f"actions/runs/{run['id']}", 'DELETE')
+              except subprocess.CalledProcessError as exc:
+                  errors.append((run['id'], str(exc)))
+              time.sleep(0.2)
+          print(f'Deleted {len(deletable) - len(errors)} runs; failures: {len(errors)}.')
+          if errors:
+              for run_id, error in errors:
+                  print(f'Failed to delete {run_id}: {error}')
+              raise SystemExit(1)
+          PYCODE
